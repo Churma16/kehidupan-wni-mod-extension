@@ -1,11 +1,12 @@
 # Kehidupan WNI Mod Profesi
 
-An Edge/Chrome extension that adds five extra professions to the Kehidupan WNI
-web game: **Artis**, **Bankir**, **Pemulung**, **Kurir Kilat**, and **Guru Les**.
+An Edge/Chrome extension that adds six extra professions to the Kehidupan WNI
+web game: **Artis**, **Pengemis**, **Bandar Judol**, **Penggali** (juru gali
+kubur), **Tukang Pijat**, and **Pecandu Judol**.
 
 Only the **room host** needs this extension. Other players do not install
 anything: the host adds the professions to the job pool, and clients render the
-job id as the label ("Artis", "Bankir", ...), so their HUD stays readable.
+job id as the label, so their HUD stays readable.
 
 ## Install (host only)
 
@@ -21,34 +22,43 @@ only matters on the host; on a client it says "Online: klien".
 
 ## Professions
 
-| Job | Entry | Salary | Passive |
+| Job | Entry | Salary | Perk |
 |---|---|---|---|
-| Artis | Rp800rb | Rp3jt | +Rp300rb per owned property (max 9) |
-| Bankir | Rp1jt | Rp2.5jt | 2% cash interest each payday (max Rp3jt) |
-| Pemulung | free | Rp1.8jt | +Rp250rb every time you pass Tanggal 1 |
-| Kurir | Rp150rb | Rp2.6jt | none |
-| Guru | Rp250rb | Rp2.4jt | none |
+| Artis | Rp800rb | Rp3jt | +Rp250rb per owned property (max 9); +Rp400rb if a Kreator Konten is at the table |
+| Pengemis | free | Rp1.7jt | +Rp200rb when another player crosses your tile (BPJS payer: Rp300rb, Perampok: Rp0) |
+| Bandar Judol | Rp500rb | Rp2.8jt | +Rp100rb per Judol spin at the table; Polisi cuts it to Rp50rb, Artis adds Rp50rb |
+| Penggali | free | Rp2jt | +Rp2jt when another player dies, +Rp500rb on Kritis; Dukun/Perampok +50%, Dokter -50% |
+| Tukang Pijat | free | Rp2jt | +1 HP each payday (max 10); +Rp150rb per opponent with BPJS |
+| Pecandu Judol | free | Rp2.2jt | Salary and every payment roll a die; forced gamble of Rp250rb each turn; Bandar Judol takes 10% of his losses; Polisi neutralises 5-6 |
 
-Passives are applied by the host inside `Engine.payday` / `Engine.salaryNow`, so
-the money still syncs to every client through the normal cash broadcast.
+## Interactions
+
+- Artis + Kreator Konten: +Rp400rb per payday.
+- Bandar Judol + Polisi: commission drops to Rp50rb.
+- Bandar Judol + Artis: commission rises by Rp50rb.
+- Penggali + Dukun/Perampok: death bonus +50%.
+- Penggali + Dokter: death bonus -50%.
+- Tukang Pijat + opponents with BPJS: +Rp150rb each.
+- Pengemis + BPJS payer: donation Rp300rb; Perampok pays nothing.
+- Pecandu Judol + Bandar Judol: 10% of every Pecandu loss goes to the Bandar.
+- Pecandu Judol + Polisi: 5-6 results are treated as neutral.
+
+All interactions are conditional: if the counterpart job is not at the table,
+the base numbers apply.
 
 ## Notes
 
-- The mod never hooks the dice, cash buttons, or HP. It only widens the job pool.
+- The mod never hooks the dice, cash buttons, or HP of other players; it only
+  widens the job pool and applies its own payday/payment/death/spin effects.
 - The HUD paints unknown job ids with the grey "no job" colour, so the mod
   repaints its own chips with a palette that matches the vanilla jobs.
-- Job names are single words (`Artis`, `Bankir`, `Pemulung`, `Kurir`, `Guru`)
-  because the HUD splits names on spaces and stacks each word on its own line.
-- Job ids are plain words (`Artis`, `Bankir`, ...) because an unmodded client
-  falls back to the id when it has no translation for it.
-- The game updates its bundle often. If the panel stops appearing after an
-  update, check that `Engine.payday`, `Engine.salaryNow`, `I18N.tm`, and `JOBS`
-  still exist, then adjust `mod.js`.
+- Job names mostly fit the chip; the HUD splits names on spaces and stacks each
+  word, which is why the grave digger is shown as **Penggali**.
 - Use it in private rooms with friends who are fine with modded jobs.
 
 ## Layout
 
 - `manifest.json` - MV3 manifest, content script with `all_frames` because the
   game runs inside a cross-origin itch.io iframe.
-- `mod.js` - jobs, passives, i18n overrides, and the panel.
+- `mod.js` - jobs, hooks, interactions, and the panel.
 - `icon128.png` - extension icon.
