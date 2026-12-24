@@ -10,6 +10,7 @@
     {
       id: 'Artis',
       name: 'Artis',
+      color: '#D6336C',
       entry: 800000,
       salary: 3000000,
       bpjs: false,
@@ -18,6 +19,7 @@
     {
       id: 'Bankir',
       name: 'Bankir',
+      color: '#1C7ED6',
       entry: 1000000,
       salary: 2500000,
       bpjs: false,
@@ -26,6 +28,7 @@
     {
       id: 'Pemulung',
       name: 'Pemulung',
+      color: '#8A5A2B',
       entry: 0,
       salary: 1800000,
       bpjs: false,
@@ -33,7 +36,8 @@
     },
     {
       id: 'Kurir',
-      name: 'Kurir Kilat',
+      name: 'Kurir',
+      color: '#E8590C',
       entry: 150000,
       salary: 2600000,
       bpjs: false,
@@ -41,7 +45,8 @@
     },
     {
       id: 'Guru',
-      name: 'Guru Les',
+      name: 'Guru',
+      color: '#2F9E63',
       entry: 250000,
       salary: 2400000,
       bpjs: false,
@@ -51,6 +56,40 @@
 
   const BY_ID = {};
   MOD_JOBS.forEach((job) => { BY_ID[job.id] = job; });
+
+  // The HUD paints job chips with its own vanilla palette and falls back to a
+  // grey "no job" colour for unknown ids. Repaint our chips after every HUD
+  // render so modded jobs look like the original ones.
+  const CHIP_COLORS = {};
+  MOD_JOBS.forEach((job) => {
+    CHIP_COLORS[job.name.replace(/\s+/g, '')] = job.color;
+    CHIP_COLORS[job.id] = job.color;
+  });
+
+  function paintJobChips() {
+    document.querySelectorAll('.pl-job').forEach((chip) => {
+      const key = (chip.textContent || '').replace(/\s+/g, '');
+      const color = CHIP_COLORS[key];
+      if (color) chip.style.background = color;
+    });
+  }
+
+  let chipObserver = null;
+
+  function ensureChipWatcher() {
+    if (chipObserver) {
+      paintJobChips();
+      return;
+    }
+    const hud = document.getElementById('hud');
+    const me = document.getElementById('me');
+    if (!hud && !me) return;
+    chipObserver = new MutationObserver(paintJobChips);
+    [hud, me].forEach((box) => {
+      if (box) chipObserver.observe(box, { childList: true, subtree: true });
+    });
+    paintJobChips();
+  }
 
   const ARTIS_RATE = 300000;
   const ARTIS_CAP = 9;
@@ -210,6 +249,7 @@
 
   function render() {
     if (!toggleButton) return;
+    ensureChipWatcher();
     toggleButton.textContent = state.enabled ? 'MATIKAN PROFESI+' : 'AKTIFKAN PROFESI+';
     toggleButton.classList.toggle('on', state.enabled);
     tag.textContent = state.enabled ? 'ON' : 'OFF';

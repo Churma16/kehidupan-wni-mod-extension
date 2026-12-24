@@ -26,8 +26,8 @@ only matters on the host; on a client it says "Online: klien".
 | Artis | Rp800rb | Rp3jt | +Rp300rb per owned property (max 9) |
 | Bankir | Rp1jt | Rp2.5jt | 2% cash interest each payday (max Rp3jt) |
 | Pemulung | free | Rp1.8jt | +Rp250rb every time you pass Tanggal 1 |
-| Kurir Kilat | Rp150rb | Rp2.6jt | none |
-| Guru Les | Rp250rb | Rp2.4jt | none |
+| Kurir | Rp150rb | Rp2.6jt | none |
+| Guru | Rp250rb | Rp2.4jt | none |
 
 Passives are applied by the host inside `Engine.payday` / `Engine.salaryNow`, so
 the money still syncs to every client through the normal cash broadcast.
@@ -35,6 +35,10 @@ the money still syncs to every client through the normal cash broadcast.
 ## Notes
 
 - The mod never hooks the dice, cash buttons, or HP. It only widens the job pool.
+- The HUD paints unknown job ids with the grey "no job" colour, so the mod
+  repaints its own chips with a palette that matches the vanilla jobs.
+- Job names are single words (`Artis`, `Bankir`, `Pemulung`, `Kurir`, `Guru`)
+  because the HUD splits names on spaces and stacks each word on its own line.
 - Job ids are plain words (`Artis`, `Bankir`, ...) because an unmodded client
   falls back to the id when it has no translation for it.
 - The game updates its bundle often. If the panel stops appearing after an
