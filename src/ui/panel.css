@@ -1,0 +1,110 @@
+#wni-mod-root {
+  position: fixed;
+  top: 86px;
+  left: 18px;
+  z-index: 2147482900;
+  pointer-events: none;
+  font-family: "M PLUS Rounded 1c", system-ui, sans-serif;
+}
+
+#wni-mod-panel {
+  width: 258px;
+  background: #eafaf0;
+  border: 3px solid #101828;
+  border-radius: 16px;
+  box-shadow: 6px 6px 0 #101828;
+  pointer-events: auto;
+  color: #101828;
+  overflow: hidden;
+}
+
+#wni-mod-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  background: #7ee2a8;
+  border-bottom: 3px solid #101828;
+  user-select: none;
+}
+
+#wni-mod-head b {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+#wni-mod-tag {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  background: #101828;
+  color: #7ee2a8;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+#wni-mod-min {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
+#wni-mod-body {
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 62vh;
+  overflow: auto;
+}
+
+#wni-mod-panel button {
+  font: inherit;
+  font-weight: 900;
+  font-size: 12px;
+  color: #101828;
+  background: #fff;
+  border: 2px solid #101828;
+  border-radius: 10px;
+  box-shadow: 2px 2px 0 #101828;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+#wni-mod-panel button:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+#wni-mod-panel button.on {
+  background: #2f9e63;
+  color: #fff;
+}
+
+#wni-mod-list {
+  font-size: 10px;
+  font-weight: 700;
+  color: #3f4a5f;
+  line-height: 1.5;
+}
+
+#wni-mod-list b {
+  color: #101828;
+}
+
+#wni-mod-note {
+  font-size: 9px;
+  font-weight: 700;
+  color: #6b7688;
+  line-height: 1.35;
+}
+
+#wni-mod-status {
+  font-size: 10px;
+  font-weight: 800;
+  color: #3f4a5f;
+  text-align: center;
+}

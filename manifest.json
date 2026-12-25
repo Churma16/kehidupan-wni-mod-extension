@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Kehidupan WNI Mod Profesi",
   "version": "1.0.0",
-  "description": "Adds extra professions (Artis, Bankir, Pemulung, Kurir, Guru) to the Kehidupan WNI web game. Host-side only; friends need no install.",
+  "description": "Adds extra professions (Artis, Pengemis, Bandar Judol, Penggali, Tukang Pijat, Pecandu Judol) to the Kehidupan WNI web game. Host-side only; friends need no install.",
   "icons": {
     "128": "icon128.png"
   },
@@ -12,7 +12,23 @@
         "https://html-classic.itch.zone/*",
         "https://html.itch.zone/*"
       ],
-      "js": ["mod.js"],
+      "css": ["src/ui/panel.css"],
+      "js": [
+        "src/core/state.js",
+        "src/core/game-api.js",
+        "src/core/registry.js",
+        "src/core/hooks.js",
+        "src/core/watchers.js",
+        "src/jobs/artis.js",
+        "src/jobs/pengemis.js",
+        "src/jobs/bandar-judol.js",
+        "src/jobs/penggali.js",
+        "src/jobs/tukang-pijat.js",
+        "src/jobs/pecandu-judol.js",
+        "src/ui/chip-painter.js",
+        "src/ui/panel.js",
+        "src/main.js"
+      ],
       "run_at": "document_idle",
       "all_frames": true,
       "world": "MAIN"

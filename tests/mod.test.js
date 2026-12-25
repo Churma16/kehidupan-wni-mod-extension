@@ -1,0 +1,895 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const MANIFEST_PATH = path.join(ROOT, 'manifest.json');
+
+function loadManifest() {
+  return JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+}
+
+function createMockElement(tagName, ownerDocument) {
+  const listeners = {};
+  const classes = new Set();
+  const el = {
+    tagName: String(tagName || 'DIV').toUpperCase(),
+    id: '',
+    textContent: '',
+    _innerHTML: '',
+    style: {},
+    children: [],
+    classList: {
+      add(cls) { classes.add(cls); },
+      remove(cls) { classes.delete(cls); },
+      contains(cls) { return classes.has(cls); },
+      toggle(cls, force) {
+        if (force === undefined) {
+          if (classes.has(cls)) {
+            classes.delete(cls);
+            return false;
+          }
+          classes.add(cls);
+          return true;
+        }
+        if (force) classes.add(cls);
+        else classes.delete(cls);
+        return !!force;
+      }
+    },
+    addEventListener(event, fn) {
+      if (!listeners[event]) listeners[event] = [];
+      listeners[event].push(fn);
+    },
+    click() {
+      (listeners.click || []).forEach((fn) => fn({ target: el }));
+    },
+    appendChild(child) {
+      el.children.push(child);
+      if (child.id) ownerDocument._byId.set(child.id, child);
+      return child;
+    },
+    querySelector(selector) {
+      if (selector.startsWith('#')) {
+        const id = selector.slice(1);
+        return el._byId.get(id) || ownerDocument._byId.get(id) || null;
+      }
+      return null;
+    },
+    _byId: new Map()
+  };
+
+  Object.defineProperty(el, 'innerHTML', {
+    get() { return el._innerHTML; },
+    set(html) {
+      el._innerHTML = String(html);
+      const idRegex = /id="([^"]+)"/g;
+      let match;
+      while ((match = idRegex.exec(el._innerHTML)) !== null) {
+        const childId = match[1];
+        if (!el._byId.has(childId)) {
+          const child = createMockElement('div', ownerDocument);
+          child.id = childId;
+          el._byId.set(childId, child);
+          ownerDocument._byId.set(childId, child);
+        }
+      }
+    }
+  });
+
+  return el;
+}
+
+function createSandbox(options = {}) {
+  const manifest = loadManifest();
+  const jsFiles = manifest.content_scripts[0].js;
+
+  const byId = new Map();
+  const chips = options.chips || [];
+  const document = {
+    _byId: byId,
+    body: null,
+    head: null,
+    createElement(tag) {
+      return createMockElement(tag, document);
+    },
+    getElementById(id) {
+      return byId.get(id) || null;
+    },
+    querySelectorAll(selector) {
+      if (selector === '.pl-job') return chips;
+      return [];
+    }
+  };
+  document.body = createMockElement('body', document);
+  document.head = createMockElement('head', document);
+
+  if (options.withHud !== false) {
+    const hud = createMockElement('div', document);
+    hud.id = 'hud';
+    byId.set('hud', hud);
+  }
+
+  const intervals = [];
+  const timeouts = [];
+  const observerCalls = [];
+
+  class MockMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      observerCalls.push(this);
+    }
+    observe(target, config) {
+      this.lastObserved = { target, config };
+    }
+    disconnect() {}
+  }
+
+  const baseJobs = [
+    { id: 'JOB-KREATOR', name: 'Kreator Konten', color: '#111111', entry: 0, salary: 2000000, bpjs: false, desc: 'Base kreator' },
+    { id: 'JOB-POLISI', name: 'Polisi', color: '#222222', entry: 0, salary: 2500000, bpjs: true, desc: 'Base polisi' },
+    { id: 'JOB-DOKTER', name: 'Dokter', color: '#333333', entry: 0, salary: 4000000, bpjs: true, desc: 'Base dokter' },
+    { id: 'JOB-DUKUN', name: 'Dukun', color: '#444444', entry: 0, salary: 2000000, bpjs: false, desc: 'Base dukun' },
+    { id: 'JOB-PERAMPOK', name: 'Perampok', color: '#555555', entry: 0, salary: 1500000, bpjs: false, desc: 'Base perampok' },
+    { id: 'JOB-PNS', name: 'PNS', color: '#666666', entry: 0, salary: 2200000, bpjs: true, desc: 'Base PNS' }
+  ];
+
+  const toasts = [];
+  const broadcasts = [];
+  let isHost = options.isHost !== undefined ? options.isHost : true;
+  let inRoom = options.inRoom !== undefined ? options.inRoom : false;
+
+  const Game = {
+    state: options.gameState || {
+      turn: 1,
+      cur: 0,
+      players: [],
+      props: {}
+    }
+  };
+
+  const Engine = {
+    salaryNow(_current, player) {
+      return player && player.job ? player.job.salary : 0;
+    },
+    payday(current, player) {
+      const sal = Engine.salaryNow(current, player);
+      player.cash += sal;
+      return sal;
+    },
+    pay(player, amount) {
+      player.cash += amount;
+      return amount;
+    }
+  };
+
+  const I18N = {
+    tm(key, id) {
+      return `orig:${key}:${id}`;
+    }
+  };
+
+  const Net = {
+    broadcast(message) {
+      broadcasts.push(message);
+      return 'broadcast-ok';
+    },
+    isHost() {
+      return isHost;
+    },
+    inRoom() {
+      return inRoom;
+    },
+    _setHost(v) { isHost = v; },
+    _setInRoom(v) { inRoom = v; }
+  };
+
+  const UI = {
+    toast(msg) {
+      toasts.push(msg);
+    }
+  };
+
+  let randomQueue = [];
+  const customMath = Object.create(Math);
+  customMath.random = () => {
+    if (randomQueue.length > 0) return randomQueue.shift();
+    return 0.5;
+  };
+
+  const sandbox = {
+    console,
+    Math: customMath,
+    document,
+    MutationObserver: MockMutationObserver,
+    Game,
+    Engine,
+    I18N,
+    JOBS: baseJobs.slice(),
+    Net,
+    UI,
+    setInterval(fn, ms) {
+      const id = intervals.length + 1;
+      intervals.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearInterval(id) {
+      const entry = intervals.find((item) => item.id === id);
+      if (entry) entry.cleared = true;
+    },
+    setTimeout(fn, ms) {
+      const id = timeouts.length + 1;
+      timeouts.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearTimeout(id) {
+      const entry = timeouts.find((item) => item.id === id);
+      if (entry) entry.cleared = true;
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const context = vm.createContext(sandbox);
+
+  function loadScripts() {
+    for (const relPath of jsFiles) {
+      const absPath = path.join(ROOT, relPath);
+      const code = fs.readFileSync(absPath, 'utf8');
+      vm.runInContext(code, context, { filename: relPath });
+    }
+  }
+
+  if (options.autoLoad !== false) {
+    loadScripts();
+  }
+
+  return {
+    sandbox,
+    context,
+    document,
+    Game,
+    Engine,
+    I18N,
+    Net,
+    UI,
+    toasts,
+    broadcasts,
+    intervals,
+    timeouts,
+    observerCalls,
+    loadScripts,
+    setNextRolls(...rolls) {
+      randomQueue = rolls.map((roll) => (roll - 1) / 6 + 0.01);
+    },
+    tickWatchers() {
+      const watcherInterval = intervals.find((item) => item.ms === 400 && !item.cleared);
+      assert.ok(watcherInterval, '400ms watcher interval should be registered');
+      watcherInterval.fn();
+    }
+  };
+}
+
+function makePlayer(overrides) {
+  return {
+    i: 0,
+    name: 'P0',
+    cash: 5000000,
+    pos: 0,
+    hp: 8,
+    dead: false,
+    crit: false,
+    intern: false,
+    job: null,
+    ...overrides
+  };
+}
+
+test('1. manifest.json validation, file existence, load order, and Open/Closed compliance', () => {
+  const manifest = loadManifest();
+  assert.equal(manifest.manifest_version, 3);
+  assert.ok(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length >= 1);
+
+  const cs = manifest.content_scripts[0];
+  assert.equal(cs.world, 'MAIN');
+  assert.equal(cs.run_at, 'document_idle');
+  assert.equal(cs.all_frames, true);
+
+  for (const rel of [...(cs.css || []), ...(cs.js || [])]) {
+    const abs = path.join(ROOT, rel);
+    assert.ok(fs.existsSync(abs), `Declared manifest asset missing on disk: ${rel}`);
+  }
+
+  // Verify dependency load order
+  const idx = (file) => cs.js.indexOf(file);
+  assert.equal(idx('src/core/state.js'), 0);
+  assert.ok(idx('src/core/state.js') < idx('src/core/game-api.js'));
+  assert.ok(idx('src/core/game-api.js') < idx('src/core/registry.js'));
+  assert.ok(idx('src/core/registry.js') < idx('src/core/hooks.js'));
+  assert.ok(idx('src/core/registry.js') < idx('src/core/watchers.js'));
+
+  const jobFiles = cs.js.filter((f) => f.startsWith('src/jobs/'));
+  assert.equal(jobFiles.length, 6);
+  for (const jf of jobFiles) {
+    assert.ok(idx('src/core/registry.js') < idx(jf), `${jf} must load after registry.js`);
+    assert.ok(idx(jf) < idx('src/main.js'), `${jf} must load before main.js`);
+  }
+  assert.ok(idx('src/ui/chip-painter.js') < idx('src/main.js'));
+  assert.ok(idx('src/ui/panel.js') < idx('src/main.js'));
+  assert.equal(idx('src/main.js'), cs.js.length - 1);
+
+  // Open/Closed check: zero hardcoded profession IDs in src/core/, src/ui/, src/main.js
+  const forbidden = ['Artis', 'Pengemis', 'Bandar Judol', 'Penggali', 'Tukang Pijat', 'Pecandu Judol'];
+  const checkDirs = ['src/core', 'src/ui'];
+  const filesToInspect = [path.join(ROOT, 'src/main.js')];
+  for (const dir of checkDirs) {
+    const absDir = path.join(ROOT, dir);
+    for (const entry of fs.readdirSync(absDir)) {
+      filesToInspect.push(path.join(absDir, entry));
+    }
+  }
+  for (const file of filesToInspect) {
+    const content = fs.readFileSync(file, 'utf8');
+    for (const jobId of forbidden) {
+      assert.equal(
+        content.includes(jobId),
+        false,
+        `Open/Closed violation: ${path.relative(ROOT, file)} contains hardcoded profession ID "${jobId}"`
+      );
+    }
+  }
+});
+
+test('2. Bootstrapping, double-install guard, and __wniModInternal cleanup', () => {
+  const env = createSandbox();
+  const { sandbox } = env;
+
+  assert.equal(sandbox.__wniModInstalled, true);
+  assert.equal(sandbox.__wniModInternal, undefined, 'window.__wniModInternal must be deleted after boot');
+  assert.ok(sandbox.__wniMod, 'window.__wniMod must be exposed');
+  assert.equal(sandbox.__wniMod.jobs.length, 6);
+  assert.equal(sandbox.__wniMod.isEnabled(), false);
+
+  const initialPaydayFn = sandbox.Engine.payday;
+  const initialIntervals = env.intervals.length;
+
+  // Re-running all scripts should be a complete no-op due to double-install guard
+  env.loadScripts();
+  assert.equal(sandbox.__wniMod.jobs.length, 6);
+  assert.equal(sandbox.Engine.payday, initialPaydayFn);
+  assert.equal(env.intervals.length, initialIntervals);
+  assert.equal(sandbox.__wniModInternal, undefined);
+});
+
+test('3. Toggle ON/OFF adds/removes 6 plain job objects and disables hooks when OFF', () => {
+  const env = createSandbox();
+  const { sandbox, Game, Engine, Net } = env;
+  const mod = sandbox.__wniMod;
+  const baseCount = sandbox.JOBS.length;
+
+  // Disabled state: hooks should not fire
+  const artisJob = mod.jobs.find((j) => j.id === 'Artis');
+  const bandarJob = mod.jobs.find((j) => j.id === 'Bandar Judol');
+  const p0 = makePlayer({ i: 0, cash: 1000000, job: artisJob });
+  const p1 = makePlayer({ i: 1, cash: 1000000, job: bandarJob });
+  Game.state = {
+    turn: 1,
+    cur: 0,
+    players: [p0, p1],
+    props: { a: { owner: 0 }, b: { owner: 0 } }
+  };
+
+  assert.equal(Engine.salaryNow(Game.state, p0), 3000000, 'Artis salary bonus must not apply when disabled');
+  Engine.payday(Game.state, p0);
+  assert.equal(p0.cash, 4000000, 'Artis payday bonus must not apply when disabled');
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(p1.cash, 1000000, 'Bandar JUDOL_SPIN must not apply when disabled');
+
+  // Enable mod
+  mod.setEnabled(true);
+  assert.equal(mod.isEnabled(), true);
+  assert.equal(sandbox.JOBS.length, baseCount + 6);
+
+  const addedJobs = sandbox.JOBS.slice(baseCount);
+  assert.deepEqual(
+    addedJobs.map((j) => j.id),
+    ['Artis', 'Pengemis', 'Bandar Judol', 'Penggali', 'Tukang Pijat', 'Pecandu Judol']
+  );
+  for (const job of addedJobs) {
+    assert.deepEqual(
+      Object.keys(job).sort(),
+      ['bpjs', 'color', 'desc', 'entry', 'id', 'name', 'salary'],
+      `Pool job ${job.id} must be a plain object without hooks/config`
+    );
+  }
+
+  // Now hooks fire
+  assert.equal(Engine.salaryNow(Game.state, p0), 3500000);
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(p1.cash, 1150000); // 100k + 50k Artis bonus
+
+  // Disable mod
+  mod.setEnabled(false);
+  assert.equal(mod.isEnabled(), false);
+  assert.equal(sandbox.JOBS.length, baseCount);
+  assert.equal(Engine.salaryNow(Game.state, p0), 3000000);
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(p1.cash, 1150000);
+});
+
+test('4. I18N.tm returns name/desc for all 6 jobs and delegates unknown IDs', () => {
+  const env = createSandbox();
+  const { I18N, sandbox } = env;
+  const mod = sandbox.__wniMod;
+
+  for (const job of mod.jobs) {
+    assert.equal(I18N.tm('jn', job.id), job.name);
+    assert.equal(I18N.tm('jdh', job.id), job.desc);
+    assert.equal(I18N.tm('other', job.id), `orig:other:${job.id}`);
+  }
+  assert.equal(I18N.tm('jn', 'JOB-DOKTER'), 'orig:jn:JOB-DOKTER');
+});
+
+test('5. Artis: salaryNow (+250k/prop capped at 9, 0 if intern) & payday (+250k/prop + 400k with JOB-KREATOR)', () => {
+  const env = createSandbox();
+  const { sandbox, Game, Engine } = env;
+  const mod = sandbox.__wniMod;
+  mod.setEnabled(true);
+
+  const artisJob = mod.jobs.find((j) => j.id === 'Artis');
+  const kreatorJob = sandbox.JOBS.find((j) => j.id === 'JOB-KREATOR');
+
+  const props = {};
+  for (let i = 0; i < 12; i++) {
+    props[`p${i}`] = { owner: 0 };
+  }
+
+  const artis = makePlayer({ i: 0, cash: 0, job: artisJob, intern: false });
+  const kreator = makePlayer({ i: 1, cash: 0, job: kreatorJob, dead: false });
+  Game.state = { turn: 1, cur: 0, players: [artis], props };
+
+  // 12 owned properties -> capped at 9 * 250k = 2.25M
+  assert.equal(Engine.salaryNow(Game.state, artis), 3000000 + 2250000);
+  assert.equal(mod.paydayBonus(Game.state, artis), 2250000);
+
+  // Intern gets 0 property bonus in salaryNow
+  artis.intern = true;
+  assert.equal(Engine.salaryNow(Game.state, artis), 3000000);
+  artis.intern = false;
+
+  // Payday without Kreator: originalPayday pays salaryNow (5.25M), then onPayday adds 2.25M
+  artis.cash = 0;
+  Engine.payday(Game.state, artis);
+  assert.equal(artis.cash, 5250000 + 2250000);
+
+  // Payday with alive Kreator: extra +400k
+  Game.state.players = [artis, kreator];
+  artis.cash = 0;
+  Engine.payday(Game.state, artis);
+  assert.equal(artis.cash, 5250000 + 2250000 + 400000);
+
+  // Dead Kreator does not grant +400k
+  kreator.dead = true;
+  artis.cash = 0;
+  Engine.payday(Game.state, artis);
+  assert.equal(artis.cash, 5250000 + 2250000);
+});
+
+test('6. Pengemis: tile-pass donation (200k default, 300k BPJS, 0 Perampok, wrap-around at 30, ignores self)', () => {
+  const env = createSandbox();
+  const { sandbox, Game } = env;
+  const mod = sandbox.__wniMod;
+  mod.setEnabled(true);
+
+  const pengemisJob = mod.jobs.find((j) => j.id === 'Pengemis');
+  const pnsJob = sandbox.JOBS.find((j) => j.id === 'JOB-PNS'); // bpjs: true
+  const perampokJob = sandbox.JOBS.find((j) => j.id === 'JOB-PERAMPOK');
+  const dukunJob = sandbox.JOBS.find((j) => j.id === 'JOB-DUKUN'); // bpjs: false
+
+  const beggar = makePlayer({ i: 0, cash: 1000000, pos: 5, job: pengemisJob });
+  const normal = makePlayer({ i: 1, cash: 1000000, pos: 3, job: dukunJob });
+  const bpjsPlayer = makePlayer({ i: 2, cash: 1000000, pos: 3, job: pnsJob });
+  const robber = makePlayer({ i: 3, cash: 1000000, pos: 3, job: perampokJob });
+
+  Game.state = { turn: 1, cur: 0, players: [beggar, normal, bpjsPlayer, robber], props: {} };
+
+  // First tick initializes lastPositions
+  env.tickWatchers();
+
+  // Normal player moves 3 -> 7 (passes 5): pays 200k
+  normal.pos = 7;
+  // BPJS player moves 3 -> 5 (lands on 5): pays 300k
+  bpjsPlayer.pos = 5;
+  // Perampok moves 3 -> 8 (passes 5): pays 0
+  robber.pos = 8;
+  env.tickWatchers();
+
+  assert.equal(normal.cash, 800000);
+  assert.equal(bpjsPlayer.cash, 700000);
+  assert.equal(robber.cash, 1000000);
+  assert.equal(beggar.cash, 1500000);
+
+  // Wrap-around at tile 30: beggar at tile 0, normal moves 28 -> 2 (passes 29, 0, 1, 2)
+  beggar.pos = 0;
+  normal.pos = 28;
+  env.tickWatchers(); // sync positions (beggar moved 5->0, delta=25 > 12 so ignored; normal 7->28, delta=21 > 12)
+  const beggarCashBeforeWrap = beggar.cash;
+  normal.pos = 2; // delta = 4 (29, 0, 1, 2) -> hits tile 0!
+  env.tickWatchers();
+  assert.equal(normal.cash, 600000);
+  assert.equal(beggar.cash, beggarCashBeforeWrap + 200000);
+
+  // Self movement does not trigger donation
+  const cashBeforeSelf = beggar.cash;
+  beggar.pos = 3;
+  env.tickWatchers();
+  assert.equal(beggar.cash, cashBeforeSelf);
+});
+
+test('7. Bandar Judol: JUDOL_SPIN on host (100k base, 50k Polisi, +50k Artis, 100k both)', () => {
+  const env = createSandbox();
+  const { sandbox, Game, Net } = env;
+  const mod = sandbox.__wniMod;
+  mod.setEnabled(true);
+
+  const bandarJob = mod.jobs.find((j) => j.id === 'Bandar Judol');
+  const artisJob = mod.jobs.find((j) => j.id === 'Artis');
+  const polisiJob = sandbox.JOBS.find((j) => j.id === 'JOB-POLISI');
+
+  const bandar = makePlayer({ i: 0, cash: 0, job: bandarJob });
+  const polisi = makePlayer({ i: 1, cash: 0, job: polisiJob });
+  const artis = makePlayer({ i: 2, cash: 0, job: artisJob });
+
+  // Base: 100k
+  Game.state = { turn: 1, cur: 0, players: [bandar], props: {} };
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(bandar.cash, 100000);
+
+  // With Polisi: 50k
+  Game.state.players = [bandar, polisi];
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(bandar.cash, 150000);
+
+  // With Artis: 150k
+  Game.state.players = [bandar, artis];
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(bandar.cash, 300000);
+
+  // With both Polisi and Artis: 100k
+  Game.state.players = [bandar, polisi, artis];
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(bandar.cash, 400000);
+
+  // Non-host should not trigger
+  Net._setHost(false);
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(bandar.cash, 400000);
+
+  // Non-JUDOL_SPIN message should not trigger
+  Net._setHost(true);
+  Net.broadcast({ t: 'OTHER_EVENT' });
+  assert.equal(bandar.cash, 400000);
+});
+
+test('8. Penggali: death (+2M base, +50% Dukun/Perampok, -50% Dokter, 1x both), crit (+500k), ignores self', () => {
+  const env = createSandbox();
+  const { sandbox, Game } = env;
+  const mod = sandbox.__wniMod;
+  mod.setEnabled(true);
+
+  const penggaliJob = mod.jobs.find((j) => j.id === 'Penggali');
+  const dokterJob = sandbox.JOBS.find((j) => j.id === 'JOB-DOKTER');
+  const dukunJob = sandbox.JOBS.find((j) => j.id === 'JOB-DUKUN');
+  const perampokJob = sandbox.JOBS.find((j) => j.id === 'JOB-PERAMPOK');
+
+  const penggali = makePlayer({ i: 0, cash: 0, job: penggaliJob });
+  const v1 = makePlayer({ i: 1, cash: 0 });
+  const v2 = makePlayer({ i: 2, cash: 0 });
+  const v3 = makePlayer({ i: 3, cash: 0 });
+  const v4 = makePlayer({ i: 4, cash: 0 });
+  const v5 = makePlayer({ i: 5, cash: 0 });
+  const dokter = makePlayer({ i: 6, cash: 0, job: dokterJob });
+  const dukun = makePlayer({ i: 7, cash: 0, job: dukunJob });
+  const perampok = makePlayer({ i: 8, cash: 0, job: perampokJob });
+
+  // Base death (+2M) and crit (+500k)
+  Game.state = { turn: 1, cur: 0, players: [penggali, v1, v2], props: {} };
+  env.tickWatchers(); // init lastDead/lastCrit
+
+  v1.crit = true;
+  env.tickWatchers();
+  assert.equal(penggali.cash, 500000);
+
+  // Repeated tick doesn't double-pay
+  env.tickWatchers();
+  assert.equal(penggali.cash, 500000);
+
+  v1.dead = true;
+  env.tickWatchers();
+  assert.equal(penggali.cash, 2500000);
+
+  // With Dukun (+50% => +3M)
+  Game.state.players = [penggali, v2, dukun];
+  // Reset watcher state by advancing players cleanly (add v3 alive, then kill)
+  const envDukun = createSandbox();
+  envDukun.sandbox.__wniMod.setEnabled(true);
+  const pg2 = makePlayer({ i: 0, cash: 0, job: penggaliJob });
+  const vicDukun = makePlayer({ i: 1, cash: 0 });
+  envDukun.Game.state = { turn: 1, cur: 0, players: [pg2, vicDukun, makePlayer({ i: 2, job: dukunJob })], props: {} };
+  envDukun.tickWatchers();
+  vicDukun.dead = true;
+  envDukun.tickWatchers();
+  assert.equal(pg2.cash, 3000000);
+
+  // With Perampok (+50% => +3M)
+  const envRobber = createSandbox();
+  envRobber.sandbox.__wniMod.setEnabled(true);
+  const pg3 = makePlayer({ i: 0, cash: 0, job: penggaliJob });
+  const vicRobber = makePlayer({ i: 1, cash: 0 });
+  envRobber.Game.state = { turn: 1, cur: 0, players: [pg3, vicRobber, makePlayer({ i: 2, job: perampokJob })], props: {} };
+  envRobber.tickWatchers();
+  vicRobber.dead = true;
+  envRobber.tickWatchers();
+  assert.equal(pg3.cash, 3000000);
+
+  // With Dokter (-50% => +1M)
+  const envDoc = createSandbox();
+  envDoc.sandbox.__wniMod.setEnabled(true);
+  const pg4 = makePlayer({ i: 0, cash: 0, job: penggaliJob });
+  const vicDoc = makePlayer({ i: 1, cash: 0 });
+  envDoc.Game.state = { turn: 1, cur: 0, players: [pg4, vicDoc, makePlayer({ i: 2, job: dokterJob })], props: {} };
+  envDoc.tickWatchers();
+  vicDoc.dead = true;
+  envDoc.tickWatchers();
+  assert.equal(pg4.cash, 1000000);
+
+  // With both Dokter and Dukun (1x => +2M)
+  const envBoth = createSandbox();
+  envBoth.sandbox.__wniMod.setEnabled(true);
+  const pg5 = makePlayer({ i: 0, cash: 0, job: penggaliJob });
+  const vicBoth = makePlayer({ i: 1, cash: 0 });
+  envBoth.Game.state = {
+    turn: 1,
+    cur: 0,
+    players: [pg5, vicBoth, makePlayer({ i: 2, job: dokterJob }), makePlayer({ i: 3, job: dukunJob })],
+    props: {}
+  };
+  envBoth.tickWatchers();
+  vicBoth.dead = true;
+  envBoth.tickWatchers();
+  assert.equal(pg5.cash, 2000000);
+
+  // Ignores self crit and self death
+  const envSelf = createSandbox();
+  envSelf.sandbox.__wniMod.setEnabled(true);
+  const pgSelf = makePlayer({ i: 0, cash: 0, job: penggaliJob });
+  envSelf.Game.state = { turn: 1, cur: 0, players: [pgSelf, v3, v4, v5], props: {} };
+  envSelf.tickWatchers();
+  pgSelf.crit = true;
+  envSelf.tickWatchers();
+  assert.equal(pgSelf.cash, 0);
+  pgSelf.dead = true;
+  envSelf.tickWatchers();
+  assert.equal(pgSelf.cash, 0);
+});
+
+test('9. Tukang Pijat: payday (+150k per alive opponent with BPJS, +1 HP capped at 10)', () => {
+  const env = createSandbox();
+  const { sandbox, Game, Engine } = env;
+  const mod = sandbox.__wniMod;
+  mod.setEnabled(true);
+
+  const pijatJob = mod.jobs.find((j) => j.id === 'Tukang Pijat');
+  const pnsJob = sandbox.JOBS.find((j) => j.id === 'JOB-PNS'); // bpjs: true
+  const dokterJob = sandbox.JOBS.find((j) => j.id === 'JOB-DOKTER'); // bpjs: true
+  const dukunJob = sandbox.JOBS.find((j) => j.id === 'JOB-DUKUN'); // bpjs: false
+
+  const pijat = makePlayer({ i: 0, cash: 0, hp: 9, job: pijatJob });
+  const opp1 = makePlayer({ i: 1, job: pnsJob, dead: false });
+  const opp2 = makePlayer({ i: 2, job: dokterJob, dead: false });
+  const opp3Dead = makePlayer({ i: 3, job: pnsJob, dead: true });
+  const opp4NoBpjs = makePlayer({ i: 4, job: dukunJob, dead: false });
+
+  Game.state = { turn: 1, cur: 0, players: [pijat, opp1, opp2, opp3Dead, opp4NoBpjs], props: {} };
+
+  // 2 alive BPJS opponents => +300k on top of 2M salary, hp 9 -> 10
+  Engine.payday(Game.state, pijat);
+  assert.equal(pijat.cash, 2000000 + 300000);
+  assert.equal(pijat.hp, 10);
+
+  // Already at max HP (10): stays 10
+  Engine.payday(Game.state, pijat);
+  assert.equal(pijat.hp, 10);
+
+  // Crit player does not heal
+  pijat.hp = 5;
+  pijat.crit = true;
+  Engine.payday(Game.state, pijat);
+  assert.equal(pijat.hp, 5);
+});
+
+test('10. Pecandu Judol: payday, Engine.pay, turn-start gamble, Bandar 10% cut, and Polisi neutralization', () => {
+  const env = createSandbox();
+  const { sandbox, Game, Engine, toasts } = env;
+  const mod = sandbox.__wniMod;
+  mod.setEnabled(true);
+
+  const pecanduJob = mod.jobs.find((j) => j.id === 'Pecandu Judol');
+  const bandarJob = mod.jobs.find((j) => j.id === 'Bandar Judol');
+  const polisiJob = sandbox.JOBS.find((j) => j.id === 'JOB-POLISI');
+
+  const pecandu = makePlayer({ i: 0, cash: 1000000, job: pecanduJob });
+  const bandar = makePlayer({ i: 1, cash: 0, job: bandarJob });
+  const polisi = makePlayer({ i: 2, cash: 0, job: polisiJob });
+
+  Game.state = { turn: 1, cur: 0, players: [pecandu, bandar], props: {} };
+
+  // --- Payday rolls ---
+  // Roll 1-2: double salary (+2.2M base + 2.2M extra)
+  pecandu.cash = 0;
+  env.setNextRolls(2);
+  Engine.payday(Game.state, pecandu);
+  assert.equal(pecandu.cash, 4400000);
+
+  // Roll 3-4: neutral (+2.2M only)
+  pecandu.cash = 0;
+  env.setNextRolls(3);
+  Engine.payday(Game.state, pecandu);
+  assert.equal(pecandu.cash, 2200000);
+
+  // Roll 5-6: lose 50% of salaryBefore (1.1M), Bandar gets 10% cut (110k)
+  pecandu.cash = 0;
+  bandar.cash = 0;
+  env.setNextRolls(6);
+  Engine.payday(Game.state, pecandu);
+  assert.equal(pecandu.cash, 1100000);
+  assert.equal(bandar.cash, 110000);
+
+  // Roll 5-6 with Polisi: neutralized
+  Game.state.players = [pecandu, bandar, polisi];
+  pecandu.cash = 0;
+  bandar.cash = 0;
+  env.setNextRolls(5);
+  Engine.payday(Game.state, pecandu);
+  assert.equal(pecandu.cash, 2200000);
+  assert.equal(bandar.cash, 0);
+
+  // --- Engine.pay rolls ---
+  Game.state.players = [pecandu, bandar];
+
+  // Positive amount passes through untouched
+  pecandu.cash = 1000000;
+  Engine.pay(pecandu, 500000);
+  assert.equal(pecandu.cash, 1500000);
+
+  // Roll 1-2: 0.5x payment
+  pecandu.cash = 1000000;
+  env.setNextRolls(1);
+  Engine.pay(pecandu, -400000);
+  assert.equal(pecandu.cash, 800000);
+
+  // Roll 3-4: 1x payment
+  pecandu.cash = 1000000;
+  env.setNextRolls(4);
+  Engine.pay(pecandu, -400000);
+  assert.equal(pecandu.cash, 600000);
+
+  // Roll 5-6: 2x payment (-800k), extra loss = 400k -> Bandar gets 10% (40k)
+  pecandu.cash = 1000000;
+  bandar.cash = 0;
+  env.setNextRolls(5);
+  Engine.pay(pecandu, -400000);
+  assert.equal(pecandu.cash, 200000);
+  assert.equal(bandar.cash, 40000);
+
+  // Roll 5-6 capped by cash: cash 500k, base -400k, 2x = -800k capped to -500k, extra loss = 100k -> Bandar gets 10k
+  pecandu.cash = 500000;
+  bandar.cash = 0;
+  env.setNextRolls(6);
+  Engine.pay(pecandu, -400000);
+  assert.equal(pecandu.cash, 0);
+  assert.equal(bandar.cash, 10000);
+
+  // Roll 5-6 with Polisi: neutralized to 1x, no Bandar cut
+  Game.state.players = [pecandu, bandar, polisi];
+  pecandu.cash = 1000000;
+  bandar.cash = 0;
+  env.setNextRolls(6);
+  Engine.pay(pecandu, -400000);
+  assert.equal(pecandu.cash, 600000);
+  assert.equal(bandar.cash, 0);
+
+  // --- Turn-start forced gamble ---
+  Game.state.players = [pecandu, bandar];
+
+  // Roll 1-2: win 250k + toast
+  pecandu.cash = 1000000;
+  toasts.length = 0;
+  Game.state.turn = 2;
+  Game.state.cur = 0;
+  env.setNextRolls(2);
+  env.tickWatchers();
+  assert.equal(pecandu.cash, 1250000);
+  assert.deepEqual(toasts, ['Kecanduan: menang Rp250 rb']);
+
+  // Roll 5-6: lose 250k + Bandar 10% (25k) + toast
+  pecandu.cash = 1000000;
+  bandar.cash = 0;
+  toasts.length = 0;
+  Game.state.turn = 3;
+  Game.state.cur = 0;
+  env.setNextRolls(5);
+  env.tickWatchers();
+  assert.equal(pecandu.cash, 750000);
+  assert.equal(bandar.cash, 25000);
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0], 'Kecanduan: kalah Rp' + (250000).toLocaleString('id-ID'));
+
+  // Roll 5-6 with Polisi: neutralized
+  Game.state.players = [pecandu, bandar, polisi];
+  pecandu.cash = 1000000;
+  bandar.cash = 0;
+  toasts.length = 0;
+  Game.state.turn = 4;
+  Game.state.cur = 0;
+  env.setNextRolls(6);
+  env.tickWatchers();
+  assert.equal(pecandu.cash, 1000000);
+  assert.equal(bandar.cash, 0);
+  assert.deepEqual(toasts, []);
+});
+
+test('11. Extensibility: dynamically registering a 7th dummy job works without touching core files', () => {
+  const chipEl = { textContent: 'Kang Bakso', style: {} };
+  const env = createSandbox({ chips: [chipEl] });
+  const { sandbox, Game, Engine, I18N } = env;
+  const mod = sandbox.__wniMod;
+  mod.setEnabled(true);
+
+  let turnHookFired = 0;
+  mod.registerJob({
+    id: 'Kang Bakso',
+    name: 'Kang Bakso',
+    color: '#FF9900',
+    entry: 100000,
+    salary: 1800000,
+    bpjs: false,
+    desc: 'Bonus Rp100 rb tiap gajian.',
+    hooks: {
+      onPayday(ctx, _current, player) {
+        ctx.addCash(player, 100000);
+      },
+      onTurnStart() {
+        turnHookFired += 1;
+      }
+    }
+  });
+
+  // Added to window.JOBS as plain object
+  const poolJob = sandbox.JOBS.find((j) => j.id === 'Kang Bakso');
+  assert.ok(poolJob, '7th job should be added to window.JOBS immediately when enabled');
+  assert.deepEqual(Object.keys(poolJob).sort(), ['bpjs', 'color', 'desc', 'entry', 'id', 'name', 'salary']);
+
+  // Translates via I18N.tm
+  assert.equal(I18N.tm('jn', 'Kang Bakso'), 'Kang Bakso');
+  assert.equal(I18N.tm('jdh', 'Kang Bakso'), 'Bonus Rp100 rb tiap gajian.');
+
+  // Hooks fire
+  const vendor = makePlayer({ i: 0, cash: 0, job: poolJob });
+  Game.state = { turn: 10, cur: 0, players: [vendor], props: {} };
+  Engine.payday(Game.state, vendor);
+  assert.equal(vendor.cash, 1900000);
+
+  // Watcher fires turn hook and paints chip color
+  env.tickWatchers();
+  assert.equal(turnHookFired, 1);
+  assert.equal(chipEl.style.background, '#FF9900');
+
+  // Disabling removes the 7th job too
+  mod.setEnabled(false);
+  assert.equal(sandbox.JOBS.some((j) => j.id === 'Kang Bakso'), false);
+});

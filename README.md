@@ -58,7 +58,19 @@ the base numbers apply.
 
 ## Layout
 
-- `manifest.json` - MV3 manifest, content script with `all_frames` because the
-  game runs inside a cross-origin itch.io iframe.
-- `mod.js` - jobs, hooks, interactions, and the panel.
+- `manifest.json` - MV3 manifest declaring `src/ui/panel.css` and ordered classic
+  content scripts (`world: "MAIN"`, `all_frames: true` because the game runs
+  inside a cross-origin itch.io iframe).
+- `src/core/` - job-agnostic infrastructure:
+  - `state.js` - double-install guard and shared internal bootstrap state.
+  - `game-api.js` - game state, cash, dice, and player helper API (`ctx`).
+  - `registry.js` - profession registry, `JOBS` pool management, and hook dispatcher.
+  - `hooks.js` - monkey-patches for `Engine`, `Net`, and `I18N`.
+  - `watchers.js` - polling watchers for turn changes, movement, and death/crit transitions.
+- `src/jobs/` - self-contained profession modules (`artis.js`, `pengemis.js`,
+  `bandar-judol.js`, `penggali.js`, `tukang-pijat.js`, `pecandu-judol.js`)
+  registered via `mod.registerJob(...)`.
+- `src/ui/` - floating control panel (`panel.js`, `panel.css`) and HUD chip
+  color painter (`chip-painter.js`).
+- `src/main.js` - entry point wiring core, UI, public `window.__wniMod` API, and boot loop.
 - `icon128.png` - extension icon.
