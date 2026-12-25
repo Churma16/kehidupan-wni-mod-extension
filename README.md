@@ -22,26 +22,26 @@ only matters on the host; on a client it says "Online: klien".
 
 ## Professions
 
-| Job | Entry | Salary | Perk |
-|---|---|---|---|
-| Artis | Rp800rb | Rp3jt | +Rp250rb per owned property (max 9); +Rp400rb if a Kreator Konten is at the table |
-| Pengemis | free | Rp1.7jt | +Rp200rb when another player crosses your tile (BPJS payer: Rp300rb, Perampok: Rp0) |
-| Bandar Judol | Rp500rb | Rp2.8jt | +Rp100rb per Judol spin at the table; Polisi cuts it to Rp50rb, Artis adds Rp50rb |
-| Penggali | free | Rp2jt | +Rp2jt when another player dies, +Rp500rb on Kritis; Dukun/Perampok +50%, Dokter -50% |
-| Tukang Pijat | free | Rp2jt | +1 HP each payday (max 10); +Rp150rb per opponent with BPJS |
-| Pecandu Judol | free | Rp2.2jt | Salary and every payment roll a die; forced gamble of Rp250rb each turn; Bandar Judol takes 10% of his losses; Polisi neutralises 5-6 |
+| Job | Entry | Salary | BPJS | Perk |
+|---|---|---|---|---|
+| Artis | Rp1.5jt | Rp4jt | No | +Rp400rb per owned property (max 6, skipped when intern); +Rp600rb if a Kreator Konten is at the table |
+| Pengemis | free | Rp1.7jt | No | +Rp200rb when another player crosses your tile (BPJS payer: Rp300rb, Perampok: Rp0); supports 30- and 40-tile boards |
+| Bandar Judol | Rp1jt | Rp3.8jt | No | +Rp200rb per Judol spin (Solo & Online; Polisi cuts to Rp100rb, Artis adds Rp100rb) plus 10% of vanilla Judol & Pecandu Judol losses |
+| Penggali | free | Rp2.5jt | No | +Rp150rb per 1 HP lost by another player, +Rp500rb on Kritis, +Rp2jt on death (Dukun/Perampok +50%, Dokter -50%) |
+| Tukang Pijat | Rp300rb | Rp2.8jt | Yes | +1 HP each payday (max 10) and +Rp250rb per alive opponent with BPJS; same-tile encounter heals opponent +1 HP for Rp150rb (free for teammates, skips Perampok) |
+| Pecandu Judol | free | Rp2.2jt | No | Salary and payments roll a die (2x shortfall becomes arrears); forced gamble of Rp250rb each turn; Bandar Judol takes 10% of losses; Polisi neutralises 5-6 on the forced turn gamble |
 
 ## Interactions
 
-- Artis + Kreator Konten: +Rp400rb per payday.
-- Bandar Judol + Polisi: commission drops to Rp50rb.
-- Bandar Judol + Artis: commission rises by Rp50rb.
+- Artis + Kreator Konten: +Rp600rb per payday.
+- Bandar Judol + Polisi: spin commission drops to Rp100rb.
+- Bandar Judol + Artis: spin commission rises by Rp100rb.
 - Penggali + Dukun/Perampok: death bonus +50%.
 - Penggali + Dokter: death bonus -50%.
-- Tukang Pijat + opponents with BPJS: +Rp150rb each.
+- Tukang Pijat + opponents with BPJS: +Rp250rb each; same-tile encounter heals +1 HP for Rp150rb (free for teammates, Perampok skipped).
 - Pengemis + BPJS payer: donation Rp300rb; Perampok pays nothing.
-- Pecandu Judol + Bandar Judol: 10% of every Pecandu loss goes to the Bandar.
-- Pecandu Judol + Polisi: 5-6 results are treated as neutral.
+- Pecandu Judol + Bandar Judol: 10% of every Pecandu loss (plus 10% of vanilla Judol slot losses) goes to the Bandar.
+- Pecandu Judol + Polisi: 5-6 results on the forced turn-start gamble are treated as neutral.
 
 All interactions are conditional: if the counterpart job is not at the table,
 the base numbers apply.

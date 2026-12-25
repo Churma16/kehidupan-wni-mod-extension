@@ -4,7 +4,8 @@
 
   const config = {
     deathReward: 2000000,
-    critReward: 500000
+    critReward: 500000,
+    hpLossReward: 150000
   };
 
   mod.registerJob({
@@ -12,11 +13,16 @@
     name: 'Penggali',
     color: '#495057',
     entry: 0,
-    salary: 2000000,
+    salary: 2500000,
     bpjs: false,
-    desc: 'Juru gali kubur: +Rp2 jt tiap pemain lain wafat, +Rp500 rb tiap pemain Kritis. Dukun atau Perampok di meja: +50%. Dokter: -50%.',
+    desc: 'Juru gali kubur: +Rp150 rb tiap 1 HP lawan berkurang, +Rp500 rb saat Kritis, +Rp2 jt saat wafat. Dukun atau Perampok: +50%, Dokter: -50% (wafat).',
     config,
     hooks: {
+      onPlayerHpLoss(ctx, current, victim, lostHp) {
+        const holder = ctx.holderOf('Penggali');
+        if (!holder || !victim || holder.i === victim.i || lostHp <= 0) return;
+        ctx.addCash(holder, config.hpLossReward * lostHp);
+      },
       onPlayerDeath(ctx, current, victim) {
         const holder = ctx.holderOf('Penggali');
         if (!holder || (victim && holder.i === victim.i)) return;

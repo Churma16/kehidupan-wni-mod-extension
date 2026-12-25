@@ -21,10 +21,11 @@
     const current = ctx.gameState();
     if (!current) return;
     const positions = current.players.map((player) => player.pos);
-    if (!state.lastPositions) {
+    if (!state.lastPositions || state.lastPositions.length !== positions.length) {
       state.lastPositions = positions;
       return;
     }
+    const tiles = ctx.tileCount();
     current.players.forEach((player, index) => {
       const previous = state.lastPositions[index];
       if (previous == null) {
@@ -33,10 +34,10 @@
       }
       if (player.pos === previous) return;
       let delta = player.pos - previous;
-      if (delta < 0) delta += 30;
+      if (delta < 0) delta += tiles;
       if (delta >= 1 && delta <= 12) {
         for (let step = 1; step <= delta; step++) {
-          const tile = (previous + step) % 30;
+          const tile = (previous + step) % tiles;
           ctx.emit('onTilePassed', current, player, tile);
         }
       }
@@ -49,12 +50,18 @@
     if (!current) return;
     const dead = current.players.map((player) => !!player.dead);
     const crit = current.players.map((player) => !!player.crit);
-    if (!state.lastDead) {
+    const hp = current.players.map((player) => player.hp);
+    if (!state.lastDead || state.lastDead.length !== dead.length) {
       state.lastDead = dead;
       state.lastCrit = crit;
+      state.lastHp = hp;
       return;
     }
     current.players.forEach((player, index) => {
+      const prevHp = state.lastHp ? state.lastHp[index] : undefined;
+      if (typeof prevHp === 'number' && typeof player.hp === 'number' && player.hp < prevHp) {
+        ctx.emit('onPlayerHpLoss', current, player, prevHp - player.hp);
+      }
       if (player.dead && !state.lastDead[index]) {
         ctx.emit('onPlayerDeath', current, player);
       } else if (player.crit && !state.lastCrit[index] && !player.dead) {
@@ -63,6 +70,7 @@
     });
     state.lastDead = dead;
     state.lastCrit = crit;
+    state.lastHp = hp;
   }
 
   function start() {

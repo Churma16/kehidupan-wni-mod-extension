@@ -156,14 +156,35 @@ function createSandbox(options = {}) {
     salaryNow(_current, player) {
       return player && player.job ? player.job.salary : 0;
     },
-    payday(current, player) {
-      const sal = Engine.salaryNow(current, player);
+    payday(_current, player) {
+      const sal = player && player.job ? player.job.salary : 0;
       player.cash += sal;
       return sal;
     },
     pay(player, amount) {
-      player.cash += amount;
-      return amount;
+      if (amount >= 0) {
+        player.cash += amount;
+        return { cash: amount, arrears: 0 };
+      }
+      const need = -amount;
+      if (player.cash >= need) {
+        player.cash -= need;
+        return { cash: -need, arrears: 0 };
+      }
+      const paid = Math.max(0, player.cash);
+      player.cash = 0;
+      player.arr = (player.arr || 0) + (need - paid);
+      return { cash: -paid, arrears: need - paid };
+    },
+    hp(player, delta) {
+      if (player.crit) return { dead: false };
+      player.hp = Math.min(10, Math.max(0, player.hp + delta));
+      return { dead: player.hp <= 0 };
+    },
+    mates(current, a, b) {
+      const pa = current.players[a];
+      const pb = current.players[b];
+      return !!(pa && pb && pa.team != null && pa.team === pb.team);
     }
   };
 
@@ -194,9 +215,29 @@ function createSandbox(options = {}) {
     }
   };
 
+  const CFG = {
+    TILE_COUNT: options.tileCount || 30,
+    MAX_HP: 10
+  };
+
+  let nextJudolOutcome = { spent: 100000, received: 100000, broadcast: false };
   const WNI = {
     jobColor(job) {
       return job && job.id && job.id.startsWith('JOB-') ? '#1E4FA3' : '#6F7890';
+    },
+    async judolRun() {
+      const spinner = Game.state && Game.state.players[Game.state.cur];
+      if (!spinner) return;
+      if (nextJudolOutcome.spent > 0) {
+        spinner.judolOut = (spinner.judolOut || 0) + nextJudolOutcome.spent;
+        spinner.judolIn = (spinner.judolIn || 0) + nextJudolOutcome.received;
+        if (nextJudolOutcome.broadcast) {
+          sandbox.Net.broadcast({ t: 'JUDOL_SPIN', playerIdx: spinner.i });
+        }
+      }
+    },
+    async encounter(_player, _tileIdx) {
+      return false;
     }
   };
 
@@ -218,6 +259,7 @@ function createSandbox(options = {}) {
     JOBS: baseJobs.slice(),
     Net,
     UI,
+    CFG,
     WNI,
     setInterval(fn, ms) {
       const id = intervals.length + 1;
@@ -264,7 +306,11 @@ function createSandbox(options = {}) {
     I18N,
     Net,
     UI,
+    CFG,
     WNI,
+    setNextJudol(outcome) {
+      nextJudolOutcome = { spent: 100000, received: 100000, broadcast: false, ...outcome };
+    },
     toasts,
     broadcasts,
     intervals,
@@ -287,11 +333,17 @@ function makePlayer(overrides) {
     i: 0,
     name: 'P0',
     cash: 5000000,
+    arr: 0,
     pos: 0,
     hp: 8,
     dead: false,
     crit: false,
+    bk: false,
+    done: false,
+    jail: 0,
     intern: false,
+    judolOut: 0,
+    judolIn: 0,
     job: null,
     ...overrides
   };
@@ -391,9 +443,9 @@ test('3. Toggle ON/OFF adds/removes 6 plain job objects and disables hooks when 
     props: { a: { owner: 0 }, b: { owner: 0 } }
   };
 
-  assert.equal(Engine.salaryNow(Game.state, p0), 3000000, 'Artis salary bonus must not apply when disabled');
+  assert.equal(Engine.salaryNow(Game.state, p0), 4000000, 'Artis salary bonus must not apply when disabled');
   Engine.payday(Game.state, p0);
-  assert.equal(p0.cash, 4000000, 'Artis payday bonus must not apply when disabled');
+  assert.equal(p0.cash, 5000000, 'Artis payday bonus must not apply when disabled');
   Net.broadcast({ t: 'JUDOL_SPIN' });
   assert.equal(p1.cash, 1000000, 'Bandar JUDOL_SPIN must not apply when disabled');
 
@@ -416,17 +468,17 @@ test('3. Toggle ON/OFF adds/removes 6 plain job objects and disables hooks when 
   }
 
   // Now hooks fire
-  assert.equal(Engine.salaryNow(Game.state, p0), 3500000);
+  assert.equal(Engine.salaryNow(Game.state, p0), 4800000);
   Net.broadcast({ t: 'JUDOL_SPIN' });
-  assert.equal(p1.cash, 1150000); // 100k + 50k Artis bonus
+  assert.equal(p1.cash, 1300000); // 200k + 100k Artis bonus
 
   // Disable mod
   mod.setEnabled(false);
   assert.equal(mod.isEnabled(), false);
   assert.equal(sandbox.JOBS.length, baseCount);
-  assert.equal(Engine.salaryNow(Game.state, p0), 3000000);
+  assert.equal(Engine.salaryNow(Game.state, p0), 4000000);
   Net.broadcast({ t: 'JUDOL_SPIN' });
-  assert.equal(p1.cash, 1150000);
+  assert.equal(p1.cash, 1300000);
 });
 
 test('4. I18N.tm returns name/desc for all 6 jobs and delegates unknown IDs', () => {
@@ -442,7 +494,7 @@ test('4. I18N.tm returns name/desc for all 6 jobs and delegates unknown IDs', ()
   assert.equal(I18N.tm('jn', 'JOB-DOKTER'), 'orig:jn:JOB-DOKTER');
 });
 
-test('5. Artis: salaryNow (+250k/prop capped at 9, 0 if intern) & payday (+250k/prop + 400k with JOB-KREATOR)', () => {
+test('5. Artis: salaryNow (+400k/prop capped at 6, 0 if intern) & payday (+400k/prop + 600k with JOB-KREATOR, 0 if intern)', () => {
   const env = createSandbox();
   const { sandbox, Game, Engine } = env;
   const mod = sandbox.__wniMod;
@@ -450,6 +502,8 @@ test('5. Artis: salaryNow (+250k/prop capped at 9, 0 if intern) & payday (+250k/
 
   const artisJob = mod.jobs.find((j) => j.id === 'Artis');
   const kreatorJob = sandbox.JOBS.find((j) => j.id === 'JOB-KREATOR');
+  assert.equal(artisJob.entry, 1500000);
+  assert.equal(artisJob.salary, 4000000);
 
   const props = {};
   for (let i = 0; i < 12; i++) {
@@ -460,34 +514,40 @@ test('5. Artis: salaryNow (+250k/prop capped at 9, 0 if intern) & payday (+250k/
   const kreator = makePlayer({ i: 1, cash: 0, job: kreatorJob, dead: false });
   Game.state = { turn: 1, cur: 0, players: [artis], props };
 
-  // 12 owned properties -> capped at 9 * 250k = 2.25M
-  assert.equal(Engine.salaryNow(Game.state, artis), 3000000 + 2250000);
-  assert.equal(mod.paydayBonus(Game.state, artis), 2250000);
+  // 12 owned properties -> capped at 6 * 400k = 2.4M
+  assert.equal(Engine.salaryNow(Game.state, artis), 4000000 + 2400000);
+  assert.equal(mod.paydayBonus(Game.state, artis), 2400000);
 
-  // Intern gets 0 property bonus in salaryNow
+  // Intern gets 0 property/Kreator bonus in salaryNow, paydayBonus, and payday
+  Game.state.players = [artis, kreator];
   artis.intern = true;
-  assert.equal(Engine.salaryNow(Game.state, artis), 3000000);
-  artis.intern = false;
-
-  // Payday without Kreator: originalPayday pays salaryNow (5.25M), then onPayday adds 2.25M
+  assert.equal(Engine.salaryNow(Game.state, artis), 4000000);
+  assert.equal(mod.paydayBonus(Game.state, artis), 0);
   artis.cash = 0;
   Engine.payday(Game.state, artis);
-  assert.equal(artis.cash, 5250000 + 2250000);
+  assert.equal(artis.cash, 4000000);
+  artis.intern = false;
 
-  // Payday with alive Kreator: extra +400k
+  // Payday without Kreator: base 4M + 2.4M property bonus = 6.4M
+  Game.state.players = [artis];
+  artis.cash = 0;
+  Engine.payday(Game.state, artis);
+  assert.equal(artis.cash, 4000000 + 2400000);
+
+  // Payday with alive Kreator: extra +600k = 7.0M
   Game.state.players = [artis, kreator];
   artis.cash = 0;
   Engine.payday(Game.state, artis);
-  assert.equal(artis.cash, 5250000 + 2250000 + 400000);
+  assert.equal(artis.cash, 4000000 + 2400000 + 600000);
 
-  // Dead Kreator does not grant +400k
+  // Dead Kreator does not grant +600k
   kreator.dead = true;
   artis.cash = 0;
   Engine.payday(Game.state, artis);
-  assert.equal(artis.cash, 5250000 + 2250000);
+  assert.equal(artis.cash, 4000000 + 2400000);
 });
 
-test('6. Pengemis: tile-pass donation (200k default, 300k BPJS, 0 Perampok, wrap-around at 30, ignores self)', () => {
+test('6. Pengemis: tile-pass donation (200k default, 300k BPJS, 0 Perampok, wrap-around at 30 & 40 tiles, ignores self)', () => {
   const env = createSandbox();
   const { sandbox, Game } = env;
   const mod = sandbox.__wniMod;
@@ -524,9 +584,9 @@ test('6. Pengemis: tile-pass donation (200k default, 300k BPJS, 0 Perampok, wrap
   // Wrap-around at tile 30: beggar at tile 0, normal moves 28 -> 2 (passes 29, 0, 1, 2)
   beggar.pos = 0;
   normal.pos = 28;
-  env.tickWatchers(); // sync positions (beggar moved 5->0, delta=25 > 12 so ignored; normal 7->28, delta=21 > 12)
+  env.tickWatchers();
   const beggarCashBeforeWrap = beggar.cash;
-  normal.pos = 2; // delta = 4 (29, 0, 1, 2) -> hits tile 0!
+  normal.pos = 2;
   env.tickWatchers();
   assert.equal(normal.cash, 600000);
   assert.equal(beggar.cash, beggarCashBeforeWrap + 200000);
@@ -536,54 +596,93 @@ test('6. Pengemis: tile-pass donation (200k default, 300k BPJS, 0 Perampok, wrap
   beggar.pos = 3;
   env.tickWatchers();
   assert.equal(beggar.cash, cashBeforeSelf);
+
+  // 40-tile board (tradisional40): beggar at tile 39, mover moves 37 -> 2 (passes 38, 39, 0, 1, 2)
+  const env40 = createSandbox({ tileCount: 40 });
+  env40.sandbox.__wniMod.setEnabled(true);
+  const b40 = makePlayer({ i: 0, cash: 1000000, pos: 39, job: pengemisJob });
+  const m40 = makePlayer({ i: 1, cash: 1000000, pos: 37, job: dukunJob });
+  env40.Game.state = { turn: 1, cur: 0, players: [b40, m40], props: {} };
+  env40.tickWatchers();
+  m40.pos = 2;
+  env40.tickWatchers();
+  assert.equal(m40.cash, 800000);
+  assert.equal(b40.cash, 1200000);
 });
 
-test('7. Bandar Judol: JUDOL_SPIN on host (100k base, 50k Polisi, +50k Artis, 100k both)', () => {
+test('7. Bandar Judol: WNI.judolRun (Solo & Online, no double-count), 200k base / 100k Polisi / +100k Artis, and 10% vanilla Judol loss cut', async () => {
   const env = createSandbox();
-  const { sandbox, Game, Net } = env;
+  const { sandbox, Game, Net, WNI } = env;
   const mod = sandbox.__wniMod;
   mod.setEnabled(true);
 
   const bandarJob = mod.jobs.find((j) => j.id === 'Bandar Judol');
   const artisJob = mod.jobs.find((j) => j.id === 'Artis');
   const polisiJob = sandbox.JOBS.find((j) => j.id === 'JOB-POLISI');
+  assert.equal(bandarJob.entry, 1000000);
+  assert.equal(bandarJob.salary, 3800000);
 
   const bandar = makePlayer({ i: 0, cash: 0, job: bandarJob });
-  const polisi = makePlayer({ i: 1, cash: 0, job: polisiJob });
-  const artis = makePlayer({ i: 2, cash: 0, job: artisJob });
+  const spinner = makePlayer({ i: 1, cash: 1000000, job: null });
+  const polisi = makePlayer({ i: 2, cash: 0, job: polisiJob });
+  const artis = makePlayer({ i: 3, cash: 0, job: artisJob });
 
-  // Base: 100k
-  Game.state = { turn: 1, cur: 0, players: [bandar], props: {} };
-  Net.broadcast({ t: 'JUDOL_SPIN' });
+  // Solo/Hotseat (inRoom=false, isHost=false) via WNI.judolRun: 200k base + 10% of 80k net loss = 208k
+  Net._setInRoom(false);
+  Net._setHost(false);
+  Game.state = { turn: 1, cur: 1, players: [bandar, spinner], props: {} };
+  env.setNextJudol({ spent: 100000, received: 20000, broadcast: false });
+  await WNI.judolRun();
+  assert.equal(bandar.cash, 208000);
+
+  // Cancelled spin (spent=0): pays nothing
+  env.setNextJudol({ spent: 0, received: 0, broadcast: false });
+  await WNI.judolRun();
+  assert.equal(bandar.cash, 208000);
+
+  // Online Host with broadcast inside judolRun: fires ONCE (no double-count!)
+  Net._setInRoom(true);
+  Net._setHost(true);
+  bandar.cash = 0;
+  env.setNextJudol({ spent: 100000, received: 150000, broadcast: true }); // win -> 0 loss cut
+  await WNI.judolRun();
+  assert.equal(bandar.cash, 200000);
+
+  // With Polisi: 100k
+  Game.state.players = [bandar, spinner, polisi];
+  bandar.cash = 0;
+  env.setNextJudol({ spent: 100000, received: 100000, broadcast: true });
+  await WNI.judolRun();
   assert.equal(bandar.cash, 100000);
 
-  // With Polisi: 50k
-  Game.state.players = [bandar, polisi];
-  Net.broadcast({ t: 'JUDOL_SPIN' });
-  assert.equal(bandar.cash, 150000);
-
-  // With Artis: 150k
-  Game.state.players = [bandar, artis];
-  Net.broadcast({ t: 'JUDOL_SPIN' });
+  // With Artis: 300k
+  Game.state.players = [bandar, spinner, artis];
+  bandar.cash = 0;
+  await WNI.judolRun();
   assert.equal(bandar.cash, 300000);
 
-  // With both Polisi and Artis: 100k
-  Game.state.players = [bandar, polisi, artis];
-  Net.broadcast({ t: 'JUDOL_SPIN' });
-  assert.equal(bandar.cash, 400000);
+  // With both Polisi and Artis: 200k
+  Game.state.players = [bandar, spinner, polisi, artis];
+  bandar.cash = 0;
+  await WNI.judolRun();
+  assert.equal(bandar.cash, 200000);
 
-  // Non-host should not trigger
+  // Online client (inRoom=true, isHost=false) should not trigger
   Net._setHost(false);
-  Net.broadcast({ t: 'JUDOL_SPIN' });
-  assert.equal(bandar.cash, 400000);
+  bandar.cash = 0;
+  await WNI.judolRun();
+  assert.equal(bandar.cash, 0);
 
-  // Non-JUDOL_SPIN message should not trigger
+  // Direct Net.broadcast JUDOL_SPIN fallback still works when host outside judolRun
   Net._setHost(true);
+  Game.state.players = [bandar];
+  Net.broadcast({ t: 'JUDOL_SPIN' });
+  assert.equal(bandar.cash, 200000);
   Net.broadcast({ t: 'OTHER_EVENT' });
-  assert.equal(bandar.cash, 400000);
+  assert.equal(bandar.cash, 200000);
 });
 
-test('8. Penggali: death (+2M base, +50% Dukun/Perampok, -50% Dokter, 1x both), crit (+500k), ignores self', () => {
+test('8. Penggali: HP loss (+150k/HP), death (+2M base, +50% Dukun/Perampok, -50% Dokter, 1x both), crit (+500k), ignores self', () => {
   const env = createSandbox();
   const { sandbox, Game } = env;
   const mod = sandbox.__wniMod;
@@ -593,36 +692,44 @@ test('8. Penggali: death (+2M base, +50% Dukun/Perampok, -50% Dokter, 1x both), 
   const dokterJob = sandbox.JOBS.find((j) => j.id === 'JOB-DOKTER');
   const dukunJob = sandbox.JOBS.find((j) => j.id === 'JOB-DUKUN');
   const perampokJob = sandbox.JOBS.find((j) => j.id === 'JOB-PERAMPOK');
+  assert.equal(penggaliJob.salary, 2500000);
 
-  const penggali = makePlayer({ i: 0, cash: 0, job: penggaliJob });
-  const v1 = makePlayer({ i: 1, cash: 0 });
-  const v2 = makePlayer({ i: 2, cash: 0 });
-  const v3 = makePlayer({ i: 3, cash: 0 });
-  const v4 = makePlayer({ i: 4, cash: 0 });
-  const v5 = makePlayer({ i: 5, cash: 0 });
-  const dokter = makePlayer({ i: 6, cash: 0, job: dokterJob });
-  const dukun = makePlayer({ i: 7, cash: 0, job: dukunJob });
-  const perampok = makePlayer({ i: 8, cash: 0, job: perampokJob });
+  const penggali = makePlayer({ i: 0, cash: 0, hp: 10, job: penggaliJob });
+  const v1 = makePlayer({ i: 1, cash: 0, hp: 10 });
+  const v2 = makePlayer({ i: 2, cash: 0, hp: 10 });
+  const v3 = makePlayer({ i: 3, cash: 0, hp: 10 });
+  const v4 = makePlayer({ i: 4, cash: 0, hp: 10 });
+  const v5 = makePlayer({ i: 5, cash: 0, hp: 10 });
 
-  // Base death (+2M) and crit (+500k)
+  // HP loss (+150k/HP), crit (+500k), and death (+2M)
   Game.state = { turn: 1, cur: 0, players: [penggali, v1, v2], props: {} };
-  env.tickWatchers(); // init lastDead/lastCrit
+  env.tickWatchers(); // init lastDead/lastCrit/lastHp
+
+  v1.hp = 7; // lost 3 HP -> +450k
+  env.tickWatchers();
+  assert.equal(penggali.cash, 450000);
+
+  v1.hp = 9; // healing does not pay
+  env.tickWatchers();
+  assert.equal(penggali.cash, 450000);
+
+  penggali.hp = 6; // self HP loss ignored
+  env.tickWatchers();
+  assert.equal(penggali.cash, 450000);
 
   v1.crit = true;
   env.tickWatchers();
-  assert.equal(penggali.cash, 500000);
+  assert.equal(penggali.cash, 950000);
 
   // Repeated tick doesn't double-pay
   env.tickWatchers();
-  assert.equal(penggali.cash, 500000);
+  assert.equal(penggali.cash, 950000);
 
   v1.dead = true;
   env.tickWatchers();
-  assert.equal(penggali.cash, 2500000);
+  assert.equal(penggali.cash, 2950000);
 
   // With Dukun (+50% => +3M)
-  Game.state.players = [penggali, v2, dukun];
-  // Reset watcher state by advancing players cleanly (add v3 alive, then kill)
   const envDukun = createSandbox();
   envDukun.sandbox.__wniMod.setEnabled(true);
   const pg2 = makePlayer({ i: 0, cash: 0, job: penggaliJob });
@@ -685,9 +792,9 @@ test('8. Penggali: death (+2M base, +50% Dukun/Perampok, -50% Dokter, 1x both), 
   assert.equal(pgSelf.cash, 0);
 });
 
-test('9. Tukang Pijat: payday (+150k per alive opponent with BPJS, +1 HP capped at 10)', () => {
+test('9. Tukang Pijat: BPJS, payday (+250k/BPJS opp, +1 HP cap 10), and WNI.encounter massage (+1 HP, Rp150k, skips Perampok, free teammate)', async () => {
   const env = createSandbox();
-  const { sandbox, Game, Engine } = env;
+  const { sandbox, Game, Engine, WNI } = env;
   const mod = sandbox.__wniMod;
   mod.setEnabled(true);
 
@@ -695,32 +802,53 @@ test('9. Tukang Pijat: payday (+150k per alive opponent with BPJS, +1 HP capped 
   const pnsJob = sandbox.JOBS.find((j) => j.id === 'JOB-PNS'); // bpjs: true
   const dokterJob = sandbox.JOBS.find((j) => j.id === 'JOB-DOKTER'); // bpjs: true
   const dukunJob = sandbox.JOBS.find((j) => j.id === 'JOB-DUKUN'); // bpjs: false
+  const perampokJob = sandbox.JOBS.find((j) => j.id === 'JOB-PERAMPOK');
+  assert.equal(pijatJob.entry, 300000);
+  assert.equal(pijatJob.salary, 2800000);
+  assert.equal(pijatJob.bpjs, true);
 
-  const pijat = makePlayer({ i: 0, cash: 0, hp: 9, job: pijatJob });
-  const opp1 = makePlayer({ i: 1, job: pnsJob, dead: false });
-  const opp2 = makePlayer({ i: 2, job: dokterJob, dead: false });
-  const opp3Dead = makePlayer({ i: 3, job: pnsJob, dead: true });
-  const opp4NoBpjs = makePlayer({ i: 4, job: dukunJob, dead: false });
+  const pijat = makePlayer({ i: 0, name: 'Pijat', cash: 0, hp: 9, pos: 4, team: 0, job: pijatJob });
+  const opp1 = makePlayer({ i: 1, name: 'Opp1', cash: 500000, hp: 7, pos: 4, team: 1, job: pnsJob, dead: false });
+  const opp2 = makePlayer({ i: 2, name: 'Opp2', cash: 500000, hp: 10, pos: 4, team: 1, job: dokterJob, dead: false });
+  const opp3Dead = makePlayer({ i: 3, name: 'Dead', cash: 500000, hp: 5, pos: 4, team: 1, job: pnsJob, dead: true });
+  const opp4Robber = makePlayer({ i: 4, name: 'Rob', cash: 500000, hp: 6, pos: 4, team: 1, job: perampokJob, dead: false });
+  const mate = makePlayer({ i: 5, name: 'Mate', cash: 0, hp: 6, pos: 4, team: 0, job: dukunJob, dead: false });
 
-  Game.state = { turn: 1, cur: 0, players: [pijat, opp1, opp2, opp3Dead, opp4NoBpjs], props: {} };
+  Game.state = { turn: 1, cur: 0, players: [pijat, opp1, opp2, opp3Dead, opp4Robber, mate], props: {} };
 
-  // 2 alive BPJS opponents => +300k on top of 2M salary, hp 9 -> 10
+  // 2 alive BPJS opponents (opp1, opp2) => +500k on top of 2.8M salary, hp 9 -> 10
   Engine.payday(Game.state, pijat);
-  assert.equal(pijat.cash, 2000000 + 300000);
+  assert.equal(pijat.cash, 2800000 + 500000);
   assert.equal(pijat.hp, 10);
 
   // Already at max HP (10): stays 10
   Engine.payday(Game.state, pijat);
   assert.equal(pijat.hp, 10);
 
-  // Crit player does not heal
+  // Encounter: Tukang Pijat lands on tile 4 -> heals opp1 (+1 HP, pays 150k) and mate (+1 HP, free!); skips full-HP opp2, dead opp3, Perampok opp4
+  pijat.cash = 0;
+  await WNI.encounter(pijat, 4);
+  assert.equal(opp1.hp, 8);
+  assert.equal(opp1.cash, 350000);
+  assert.equal(mate.hp, 7);
+  assert.equal(mate.cash, 0);
+  assert.equal(opp4Robber.hp, 6);
+  assert.equal(pijat.cash, 150000);
+
+  // Encounter reverse: opp1 lands on Tukang Pijat's tile -> heals opp1 again
+  await WNI.encounter(opp1, 4);
+  assert.equal(opp1.hp, 9);
+  assert.equal(opp1.cash, 200000);
+  assert.equal(pijat.cash, 300000);
+
+  // Crit player does not heal on payday
   pijat.hp = 5;
   pijat.crit = true;
   Engine.payday(Game.state, pijat);
   assert.equal(pijat.hp, 5);
 });
 
-test('10. Pecandu Judol: payday, Engine.pay, turn-start gamble, Bandar 10% cut, and Polisi neutralization', () => {
+test('10. Pecandu Judol: payday, Engine.pay (2x shortfall -> arrears, no cap exploit), turn-start gamble, Bandar 10% cut, Polisi only on turn-start', () => {
   const env = createSandbox();
   const { sandbox, Game, Engine, toasts } = env;
   const mod = sandbox.__wniMod;
@@ -730,26 +858,23 @@ test('10. Pecandu Judol: payday, Engine.pay, turn-start gamble, Bandar 10% cut, 
   const bandarJob = mod.jobs.find((j) => j.id === 'Bandar Judol');
   const polisiJob = sandbox.JOBS.find((j) => j.id === 'JOB-POLISI');
 
-  const pecandu = makePlayer({ i: 0, cash: 1000000, job: pecanduJob });
+  const pecandu = makePlayer({ i: 0, cash: 1000000, arr: 0, job: pecanduJob });
   const bandar = makePlayer({ i: 1, cash: 0, job: bandarJob });
   const polisi = makePlayer({ i: 2, cash: 0, job: polisiJob });
 
   Game.state = { turn: 1, cur: 0, players: [pecandu, bandar], props: {} };
 
   // --- Payday rolls ---
-  // Roll 1-2: double salary (+2.2M base + 2.2M extra)
   pecandu.cash = 0;
   env.setNextRolls(2);
   Engine.payday(Game.state, pecandu);
   assert.equal(pecandu.cash, 4400000);
 
-  // Roll 3-4: neutral (+2.2M only)
   pecandu.cash = 0;
   env.setNextRolls(3);
   Engine.payday(Game.state, pecandu);
   assert.equal(pecandu.cash, 2200000);
 
-  // Roll 5-6: lose 50% of salaryBefore (1.1M), Bandar gets 10% cut (110k)
   pecandu.cash = 0;
   bandar.cash = 0;
   env.setNextRolls(6);
@@ -757,30 +882,27 @@ test('10. Pecandu Judol: payday, Engine.pay, turn-start gamble, Bandar 10% cut, 
   assert.equal(pecandu.cash, 1100000);
   assert.equal(bandar.cash, 110000);
 
-  // Roll 5-6 with Polisi: neutralized
+  // Roll 5-6 on payday WITH Polisi: Polisi NO LONGER neutralizes payday!
   Game.state.players = [pecandu, bandar, polisi];
   pecandu.cash = 0;
   bandar.cash = 0;
   env.setNextRolls(5);
   Engine.payday(Game.state, pecandu);
-  assert.equal(pecandu.cash, 2200000);
-  assert.equal(bandar.cash, 0);
+  assert.equal(pecandu.cash, 1100000);
+  assert.equal(bandar.cash, 110000);
 
   // --- Engine.pay rolls ---
   Game.state.players = [pecandu, bandar];
 
-  // Positive amount passes through untouched
   pecandu.cash = 1000000;
   Engine.pay(pecandu, 500000);
   assert.equal(pecandu.cash, 1500000);
 
-  // Roll 1-2: 0.5x payment
   pecandu.cash = 1000000;
   env.setNextRolls(1);
   Engine.pay(pecandu, -400000);
   assert.equal(pecandu.cash, 800000);
 
-  // Roll 3-4: 1x payment
   pecandu.cash = 1000000;
   env.setNextRolls(4);
   Engine.pay(pecandu, -400000);
@@ -788,33 +910,37 @@ test('10. Pecandu Judol: payday, Engine.pay, turn-start gamble, Bandar 10% cut, 
 
   // Roll 5-6: 2x payment (-800k), extra loss = 400k -> Bandar gets 10% (40k)
   pecandu.cash = 1000000;
+  pecandu.arr = 0;
   bandar.cash = 0;
   env.setNextRolls(5);
   Engine.pay(pecandu, -400000);
   assert.equal(pecandu.cash, 200000);
+  assert.equal(pecandu.arr, 0);
   assert.equal(bandar.cash, 40000);
 
-  // Roll 5-6 capped by cash: cash 500k, base -400k, 2x = -800k capped to -500k, extra loss = 100k -> Bandar gets 10k
+  // Roll 5-6 with insufficient cash (Option 2A): cash 500k, base -400k, 2x = -800k -> cash 0, arrears 300k, extra loss = 400k -> Bandar gets 40k
   pecandu.cash = 500000;
+  pecandu.arr = 0;
   bandar.cash = 0;
   env.setNextRolls(6);
   Engine.pay(pecandu, -400000);
   assert.equal(pecandu.cash, 0);
-  assert.equal(bandar.cash, 10000);
+  assert.equal(pecandu.arr, 300000);
+  assert.equal(bandar.cash, 40000);
 
-  // Roll 5-6 with Polisi: neutralized to 1x, no Bandar cut
+  // Roll 5-6 on Engine.pay WITH Polisi: Polisi NO LONGER neutralizes Engine.pay!
   Game.state.players = [pecandu, bandar, polisi];
   pecandu.cash = 1000000;
+  pecandu.arr = 0;
   bandar.cash = 0;
   env.setNextRolls(6);
   Engine.pay(pecandu, -400000);
-  assert.equal(pecandu.cash, 600000);
-  assert.equal(bandar.cash, 0);
+  assert.equal(pecandu.cash, 200000);
+  assert.equal(bandar.cash, 40000);
 
   // --- Turn-start forced gamble ---
   Game.state.players = [pecandu, bandar];
 
-  // Roll 1-2: win 250k + toast
   pecandu.cash = 1000000;
   toasts.length = 0;
   Game.state.turn = 2;
@@ -824,7 +950,6 @@ test('10. Pecandu Judol: payday, Engine.pay, turn-start gamble, Bandar 10% cut, 
   assert.equal(pecandu.cash, 1250000);
   assert.deepEqual(toasts, ['Kecanduan: menang Rp250 rb']);
 
-  // Roll 5-6: lose 250k + Bandar 10% (25k) + toast
   pecandu.cash = 1000000;
   bandar.cash = 0;
   toasts.length = 0;
@@ -837,7 +962,7 @@ test('10. Pecandu Judol: payday, Engine.pay, turn-start gamble, Bandar 10% cut, 
   assert.equal(toasts.length, 1);
   assert.equal(toasts[0], 'Kecanduan: kalah Rp' + (250000).toLocaleString('id-ID'));
 
-  // Roll 5-6 with Polisi: neutralized
+  // Roll 5-6 on turn-start WITH Polisi: STILL neutralized!
   Game.state.players = [pecandu, bandar, polisi];
   pecandu.cash = 1000000;
   bandar.cash = 0;

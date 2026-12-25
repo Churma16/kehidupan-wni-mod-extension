@@ -12,6 +12,7 @@
       lastPositions: null,
       lastDead: null,
       lastCrit: null,
+      lastHp: null,
       watching: false
     }
   };

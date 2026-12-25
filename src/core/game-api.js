@@ -60,6 +60,42 @@
     return true;
   }
 
+  function tileCount() {
+    if (window.CFG && typeof window.CFG.TILE_COUNT === 'number' && window.CFG.TILE_COUNT > 0) {
+      return window.CFG.TILE_COUNT;
+    }
+    if (Array.isArray(window.TILES) && window.TILES.length > 0) {
+      return window.TILES.length;
+    }
+    return 30;
+  }
+
+  function isTeammate(playerA, playerB, current) {
+    const gs = current || gameState();
+    if (!gs || !playerA || !playerB) return false;
+    if (window.Engine && typeof window.Engine.mates === 'function') {
+      try {
+        return !!window.Engine.mates(gs, playerA.i, playerB.i);
+      } catch (error) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  function healPlayer(player, delta, maxHp = 10) {
+    if (!player || delta <= 0 || player.dead || player.crit) return 0;
+    const cap = (window.CFG && typeof window.CFG.MAX_HP === 'number') ? window.CFG.MAX_HP : maxHp;
+    const add = Math.min(delta, Math.max(0, cap - (player.hp || 0)));
+    if (add <= 0) return 0;
+    if (window.Engine && typeof window.Engine.hp === 'function') {
+      window.Engine.hp(player, add);
+    } else {
+      player.hp += add;
+    }
+    return add;
+  }
+
   mod.ctx = {
     rollD6,
     gameState,
@@ -71,6 +107,9 @@
     addCash,
     takeCash,
     toast,
-    isHostOrOffline
+    isHostOrOffline,
+    tileCount,
+    isTeammate,
+    healPlayer
   };
 })();

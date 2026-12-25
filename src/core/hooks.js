@@ -58,9 +58,11 @@
       return salary;
     };
 
+    let inJudolRun = false;
+
     const originalBroadcast = window.Net.broadcast;
     window.Net.broadcast = function (message) {
-      if (state.enabled) {
+      if (state.enabled && !inJudolRun) {
         try {
           if (message && message.t === 'JUDOL_SPIN' && window.Net.isHost()) {
             ctx.emit('onJudolSpin', message);
@@ -88,6 +90,55 @@
         const registered = job && job.id ? registry.getById(job.id) : null;
         if (registered && registered.color) return registered.color;
         return originalJobColor.apply(this, arguments);
+      };
+    }
+
+    if (window.WNI && typeof window.WNI.judolRun === 'function') {
+      const originalJudolRun = window.WNI.judolRun;
+      window.WNI.judolRun = async function () {
+        const current = ctx.gameState();
+        const spinner = current && current.players ? current.players[current.cur] : null;
+        const outBefore = spinner ? (spinner.judolOut || 0) : 0;
+        const inBefore = spinner ? (spinner.judolIn || 0) : 0;
+        inJudolRun = true;
+        try {
+          return await originalJudolRun.apply(this, arguments);
+        } finally {
+          inJudolRun = false;
+          if (state.enabled && spinner && ctx.isHostOrOffline()) {
+            try {
+              const spent = (spinner.judolOut || 0) - outBefore;
+              const received = (spinner.judolIn || 0) - inBefore;
+              if (spent > 0) {
+                ctx.emit('onJudolSpin', { playerIdx: spinner.i, spent, received });
+                const netLoss = spent - received;
+                if (netLoss > 0) {
+                  ctx.emit('onPlayerLoss', spinner, netLoss);
+                }
+              }
+            } catch (error) {
+              // Never break judol flow because of the mod.
+            }
+          }
+        }
+      };
+    }
+
+    if (window.WNI && typeof window.WNI.encounter === 'function') {
+      const originalEncounter = window.WNI.encounter;
+      window.WNI.encounter = async function (player, tileIdx) {
+        const result = await originalEncounter.apply(this, arguments);
+        if (state.enabled && ctx.isHostOrOffline() && player && !player.dead && !player.crit) {
+          try {
+            const current = ctx.gameState();
+            if (current) {
+              ctx.emit('onEncounter', current, player, tileIdx);
+            }
+          } catch (error) {
+            // Never break encounter flow because of the mod.
+          }
+        }
+        return result;
       };
     }
 
