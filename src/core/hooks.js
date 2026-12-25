@@ -82,6 +82,15 @@
       return originalTranslate.apply(this, arguments);
     };
 
+    if (window.WNI && typeof window.WNI.jobColor === 'function') {
+      const originalJobColor = window.WNI.jobColor;
+      window.WNI.jobColor = function (job) {
+        const registered = job && job.id ? registry.getById(job.id) : null;
+        if (registered && registered.color) return registered.color;
+        return originalJobColor.apply(this, arguments);
+      };
+    }
+
     return true;
   }
 

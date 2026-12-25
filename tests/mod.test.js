@@ -194,6 +194,12 @@ function createSandbox(options = {}) {
     }
   };
 
+  const WNI = {
+    jobColor(job) {
+      return job && job.id && job.id.startsWith('JOB-') ? '#1E4FA3' : '#6F7890';
+    }
+  };
+
   let randomQueue = [];
   const customMath = Object.create(Math);
   customMath.random = () => {
@@ -212,6 +218,7 @@ function createSandbox(options = {}) {
     JOBS: baseJobs.slice(),
     Net,
     UI,
+    WNI,
     setInterval(fn, ms) {
       const id = intervals.length + 1;
       intervals.push({ id, fn, ms, cleared: false });
@@ -257,6 +264,7 @@ function createSandbox(options = {}) {
     I18N,
     Net,
     UI,
+    WNI,
     toasts,
     broadcasts,
     intervals,
@@ -892,4 +900,29 @@ test('11. Extensibility: dynamically registering a 7th dummy job works without t
   // Disabling removes the 7th job too
   mod.setEnabled(false);
   assert.equal(sandbox.JOBS.some((j) => j.id === 'Kang Bakso'), false);
+});
+
+test('12. WNI.jobColor returns mod colors (for Host HUD & Client job picker packets) and delegates vanilla jobs', () => {
+  const { sandbox, WNI } = createSandbox();
+  const mod = sandbox.__wniMod;
+  mod.setEnabled(true);
+
+  for (const job of mod.jobs) {
+    assert.equal(WNI.jobColor({ id: job.id }), job.color, `WNI.jobColor should return color for ${job.id}`);
+  }
+  assert.equal(WNI.jobColor({ id: 'JOB-POLISI' }), '#1E4FA3');
+  assert.equal(WNI.jobColor({ id: 'UNKNOWN-JOB' }), '#6F7890');
+  assert.equal(WNI.jobColor(null), '#6F7890');
+
+  // Dynamically registered jobs also get their color immediately
+  mod.registerJob({
+    id: 'Kang Sate',
+    name: 'Kang Sate',
+    color: '#D9480F',
+    entry: 0,
+    salary: 1900000,
+    bpjs: false,
+    desc: 'Tes warna.'
+  });
+  assert.equal(WNI.jobColor({ id: 'Kang Sate' }), '#D9480F');
 });
