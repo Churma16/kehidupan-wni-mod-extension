@@ -225,6 +225,10 @@ function createSandbox(options = {}) {
     jobColor(job) {
       return job && job.id && job.id.startsWith('JOB-') ? '#1E4FA3' : '#6F7890';
     },
+    jobOffers(filter) {
+      const taken = Game.state.players.map((q) => (q.job ? q.job.id : null)).filter(Boolean);
+      return sandbox.JOBS.filter((j) => !taken.includes(j.id) && (!filter || filter(j))).slice(0, 3);
+    },
     async judolRun() {
       const spinner = Game.state && Game.state.players[Game.state.cur];
       if (!spinner) return;
@@ -1050,4 +1054,28 @@ test('12. WNI.jobColor returns mod colors (for Host HUD & Client job picker pack
     desc: 'Tes warna.'
   });
   assert.equal(WNI.jobColor({ id: 'Kang Sate' }), '#D9480F');
+});
+
+test('13. WNI.jobOffers returns 4 cards when enabled (respecting taken & filter) and 3 when disabled', () => {
+  const { sandbox, Game, WNI } = createSandbox();
+  const mod = sandbox.__wniMod;
+  const pnsJob = sandbox.JOBS.find((j) => j.id === 'JOB-PNS');
+  Game.state = { turn: 1, cur: 0, players: [makePlayer({ i: 0, job: pnsJob })], props: {} };
+
+  // Disabled: original 3 cards
+  const offOffers = WNI.jobOffers();
+  assert.equal(offOffers.length, 3);
+  assert.equal(offOffers.some((j) => j.id === 'JOB-PNS'), false);
+
+  // Enabled: 4 unique untaken cards
+  mod.setEnabled(true);
+  const onOffers = WNI.jobOffers();
+  assert.equal(onOffers.length, 4);
+  assert.equal(new Set(onOffers.map((j) => j.id)).size, 4);
+  assert.equal(onOffers.some((j) => j.id === 'JOB-PNS'), false);
+
+  // Respects filter predicate (e.g. starterPick excludes JOB-PERAMPOK)
+  const filtered = WNI.jobOffers((j) => j.id !== 'JOB-PERAMPOK');
+  assert.equal(filtered.length, 4);
+  assert.equal(filtered.some((j) => j.id === 'JOB-PERAMPOK'), false);
 });

@@ -49,7 +49,8 @@ the base numbers apply.
 ## Notes
 
 - The mod never hooks the dice, cash buttons, or HP of other players; it only
-  widens the job pool and applies its own payday/payment/death/spin effects.
+  widens the job pool (showing 4 job offer cards instead of 3 when enabled) and
+  applies its own payday/payment/death/encounter/spin effects.
 - The HUD paints unknown job ids with the grey "no job" colour, so the mod
   repaints its own chips with a palette that matches the vanilla jobs.
 - Job names mostly fit the chip; the HUD splits names on spaces and stacks each

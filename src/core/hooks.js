@@ -93,6 +93,23 @@
       };
     }
 
+    if (window.WNI && typeof window.WNI.jobOffers === 'function') {
+      const originalJobOffers = window.WNI.jobOffers;
+      window.WNI.jobOffers = function (filter) {
+        if (!state.enabled) return originalJobOffers.apply(this, arguments);
+        const current = ctx.gameState();
+        if (!current || !Array.isArray(window.JOBS)) {
+          return originalJobOffers.apply(this, arguments);
+        }
+        const taken = current.players.map((q) => (q.job ? q.job.id : null)).filter(Boolean);
+        const candidates = window.JOBS.filter((j) => !taken.includes(j.id) && (!filter || filter(j)));
+        const shuffled = window.RNG && typeof window.RNG.shuffle === 'function'
+          ? window.RNG.shuffle(candidates)
+          : candidates.slice().sort(() => Math.random() - 0.5);
+        return shuffled.slice(0, 4);
+      };
+    }
+
     if (window.WNI && typeof window.WNI.judolRun === 'function') {
       const originalJudolRun = window.WNI.judolRun;
       window.WNI.judolRun = async function () {
