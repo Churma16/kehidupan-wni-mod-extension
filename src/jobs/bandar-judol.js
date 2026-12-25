@@ -3,9 +3,11 @@
   if (!mod) return;
 
   const config = {
-    spinReward: 200000,
-    polisiPenalty: 100000,
-    artisBonus: 100000,
+    spinReward: 100000,
+    polisiPenalty: 50000,
+    artisBonus: 50000,
+    judolLossCutRate: 0.5,
+    judolWinCutRate: 0.2,
     lossCutRate: 0.1
   };
 
@@ -14,18 +16,27 @@
     name: 'Bandar Judol',
     color: '#0B7285',
     entry: 1000000,
-    salary: 3800000,
+    salary: 4200000,
     bpjs: false,
-    desc: 'Tiap spin Judol di meja dapat Rp200 rb (ada Polisi: Rp100 rb; ada Artis: +Rp100 rb) plus 10% kerugian spin Judol dan kerugian Pecandu Judol.',
+    desc: 'Tiap spin Judol dapat Rp100 rb (ada Polisi: Rp50 rb; ada Artis: +Rp50 rb), plus 50% rugi bersih & 20% untung bersih spin Judol, serta 10% kerugian Pecandu Judol.',
     config,
     hooks: {
-      onJudolSpin(ctx) {
+      onJudolSpin(ctx, payload) {
         const bandar = ctx.holderOf('Bandar Judol');
         if (!bandar) return;
         let amount = config.spinReward;
         if (ctx.hasJob('JOB-POLISI')) amount -= config.polisiPenalty;
         if (ctx.hasJob('Artis')) amount += config.artisBonus;
-        ctx.addCash(bandar, Math.max(0, amount));
+        amount = Math.max(0, amount);
+        if (payload && typeof payload.spent === 'number' && typeof payload.received === 'number') {
+          const net = payload.received - payload.spent;
+          if (net < 0) {
+            amount += Math.round(-net * config.judolLossCutRate);
+          } else if (net > 0) {
+            amount += Math.round(net * config.judolWinCutRate);
+          }
+        }
+        ctx.addCash(bandar, amount);
       },
       onPlayerLoss(ctx, loser, loss) {
         if (!loss || loss <= 0) return;

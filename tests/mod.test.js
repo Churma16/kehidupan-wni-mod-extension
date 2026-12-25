@@ -470,7 +470,7 @@ test('3. Toggle ON/OFF adds/removes 6 plain job objects and disables hooks when 
   // Now hooks fire
   assert.equal(Engine.salaryNow(Game.state, p0), 4800000);
   Net.broadcast({ t: 'JUDOL_SPIN' });
-  assert.equal(p1.cash, 1300000); // 200k + 100k Artis bonus
+  assert.equal(p1.cash, 1150000); // 100k + 50k Artis bonus
 
   // Disable mod
   mod.setEnabled(false);
@@ -478,7 +478,7 @@ test('3. Toggle ON/OFF adds/removes 6 plain job objects and disables hooks when 
   assert.equal(sandbox.JOBS.length, baseCount);
   assert.equal(Engine.salaryNow(Game.state, p0), 4000000);
   Net.broadcast({ t: 'JUDOL_SPIN' });
-  assert.equal(p1.cash, 1300000);
+  assert.equal(p1.cash, 1150000);
 });
 
 test('4. I18N.tm returns name/desc for all 6 jobs and delegates unknown IDs', () => {
@@ -610,7 +610,7 @@ test('6. Pengemis: tile-pass donation (200k default, 300k BPJS, 0 Perampok, wrap
   assert.equal(b40.cash, 1200000);
 });
 
-test('7. Bandar Judol: WNI.judolRun (Solo & Online, no double-count), 200k base / 100k Polisi / +100k Artis, and 10% vanilla Judol loss cut', async () => {
+test('7. Bandar Judol: WNI.judolRun (Solo & Online, no double-count), 100k base / 50k Polisi / +50k Artis, 50% slot loss & 20% slot win cut', async () => {
   const env = createSandbox();
   const { sandbox, Game, Net, WNI } = env;
   const mod = sandbox.__wniMod;
@@ -620,52 +620,52 @@ test('7. Bandar Judol: WNI.judolRun (Solo & Online, no double-count), 200k base 
   const artisJob = mod.jobs.find((j) => j.id === 'Artis');
   const polisiJob = sandbox.JOBS.find((j) => j.id === 'JOB-POLISI');
   assert.equal(bandarJob.entry, 1000000);
-  assert.equal(bandarJob.salary, 3800000);
+  assert.equal(bandarJob.salary, 4200000);
 
   const bandar = makePlayer({ i: 0, cash: 0, job: bandarJob });
   const spinner = makePlayer({ i: 1, cash: 1000000, job: null });
   const polisi = makePlayer({ i: 2, cash: 0, job: polisiJob });
   const artis = makePlayer({ i: 3, cash: 0, job: artisJob });
 
-  // Solo/Hotseat (inRoom=false, isHost=false) via WNI.judolRun: 200k base + 10% of 80k net loss = 208k
+  // Solo/Hotseat via WNI.judolRun (loss): 100k base + 50% of 80k net loss = 140k
   Net._setInRoom(false);
   Net._setHost(false);
   Game.state = { turn: 1, cur: 1, players: [bandar, spinner], props: {} };
   env.setNextJudol({ spent: 100000, received: 20000, broadcast: false });
   await WNI.judolRun();
-  assert.equal(bandar.cash, 208000);
+  assert.equal(bandar.cash, 140000);
 
   // Cancelled spin (spent=0): pays nothing
   env.setNextJudol({ spent: 0, received: 0, broadcast: false });
   await WNI.judolRun();
-  assert.equal(bandar.cash, 208000);
+  assert.equal(bandar.cash, 140000);
 
-  // Online Host with broadcast inside judolRun: fires ONCE (no double-count!)
+  // Online Host with broadcast inside judolRun (win 5M jackpot -> net +4.9M): 100k + 20% * 4.9M = 1.08M, no double-count
   Net._setInRoom(true);
   Net._setHost(true);
   bandar.cash = 0;
-  env.setNextJudol({ spent: 100000, received: 150000, broadcast: true }); // win -> 0 loss cut
+  env.setNextJudol({ spent: 100000, received: 5000000, broadcast: true });
   await WNI.judolRun();
-  assert.equal(bandar.cash, 200000);
+  assert.equal(bandar.cash, 100000 + 980000);
 
-  // With Polisi: 100k
+  // With Polisi (even spin): 50k
   Game.state.players = [bandar, spinner, polisi];
   bandar.cash = 0;
   env.setNextJudol({ spent: 100000, received: 100000, broadcast: true });
   await WNI.judolRun();
-  assert.equal(bandar.cash, 100000);
+  assert.equal(bandar.cash, 50000);
 
-  // With Artis: 300k
+  // With Artis (even spin): 150k
   Game.state.players = [bandar, spinner, artis];
   bandar.cash = 0;
   await WNI.judolRun();
-  assert.equal(bandar.cash, 300000);
+  assert.equal(bandar.cash, 150000);
 
-  // With both Polisi and Artis: 200k
+  // With both Polisi and Artis (even spin): 100k
   Game.state.players = [bandar, spinner, polisi, artis];
   bandar.cash = 0;
   await WNI.judolRun();
-  assert.equal(bandar.cash, 200000);
+  assert.equal(bandar.cash, 100000);
 
   // Online client (inRoom=true, isHost=false) should not trigger
   Net._setHost(false);
@@ -677,9 +677,9 @@ test('7. Bandar Judol: WNI.judolRun (Solo & Online, no double-count), 200k base 
   Net._setHost(true);
   Game.state.players = [bandar];
   Net.broadcast({ t: 'JUDOL_SPIN' });
-  assert.equal(bandar.cash, 200000);
+  assert.equal(bandar.cash, 100000);
   Net.broadcast({ t: 'OTHER_EVENT' });
-  assert.equal(bandar.cash, 200000);
+  assert.equal(bandar.cash, 100000);
 });
 
 test('8. Penggali: HP loss (+150k/HP), death (+2M base, +50% Dukun/Perampok, -50% Dokter, 1x both), crit (+500k), ignores self', () => {
@@ -938,7 +938,7 @@ test('10. Pecandu Judol: payday, Engine.pay (2x shortfall -> arrears, no cap exp
   assert.equal(pecandu.cash, 200000);
   assert.equal(bandar.cash, 40000);
 
-  // --- Turn-start forced gamble ---
+  // --- Turn-start forced gamble (Rp100k) ---
   Game.state.players = [pecandu, bandar];
 
   pecandu.cash = 1000000;
@@ -947,8 +947,8 @@ test('10. Pecandu Judol: payday, Engine.pay (2x shortfall -> arrears, no cap exp
   Game.state.cur = 0;
   env.setNextRolls(2);
   env.tickWatchers();
-  assert.equal(pecandu.cash, 1250000);
-  assert.deepEqual(toasts, ['Kecanduan: menang Rp250 rb']);
+  assert.equal(pecandu.cash, 1100000);
+  assert.deepEqual(toasts, ['Kecanduan: menang Rp100 rb']);
 
   pecandu.cash = 1000000;
   bandar.cash = 0;
@@ -957,10 +957,10 @@ test('10. Pecandu Judol: payday, Engine.pay (2x shortfall -> arrears, no cap exp
   Game.state.cur = 0;
   env.setNextRolls(5);
   env.tickWatchers();
-  assert.equal(pecandu.cash, 750000);
-  assert.equal(bandar.cash, 25000);
+  assert.equal(pecandu.cash, 900000);
+  assert.equal(bandar.cash, 10000);
   assert.equal(toasts.length, 1);
-  assert.equal(toasts[0], 'Kecanduan: kalah Rp' + (250000).toLocaleString('id-ID'));
+  assert.equal(toasts[0], 'Kecanduan: kalah Rp' + (100000).toLocaleString('id-ID'));
 
   // Roll 5-6 on turn-start WITH Polisi: STILL neutralized!
   Game.state.players = [pecandu, bandar, polisi];

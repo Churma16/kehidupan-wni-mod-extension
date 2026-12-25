@@ -111,10 +111,6 @@
               const received = (spinner.judolIn || 0) - inBefore;
               if (spent > 0) {
                 ctx.emit('onJudolSpin', { playerIdx: spinner.i, spent, received });
-                const netLoss = spent - received;
-                if (netLoss > 0) {
-                  ctx.emit('onPlayerLoss', spinner, netLoss);
-                }
               }
             } catch (error) {
               // Never break judol flow because of the mod.

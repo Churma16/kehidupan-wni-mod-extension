@@ -3,7 +3,7 @@
   if (!mod) return;
 
   const config = {
-    bet: 250000
+    bet: 100000
   };
 
   mod.registerJob({
@@ -13,7 +13,7 @@
     entry: 0,
     salary: 2200000,
     bpjs: false,
-    desc: 'Gaji dan semua pembayaran dilempar dadu (kekurangan 2x masuk tunggakan). Wajib gamble Rp250 rb tiap giliran (Polisi menetralkan 5-6 giliran). Bandar dapat 10% kerugianmu.',
+    desc: 'Gaji dan semua pembayaran dilempar dadu (kekurangan 2x masuk tunggakan). Wajib gamble Rp100 rb tiap giliran (Polisi menetralkan 5-6 giliran). Bandar dapat 10% kerugianmu.',
     config,
     hooks: {
       onPayday(ctx, current, player, salaryBefore) {
@@ -47,7 +47,7 @@
         if (roll >= 5 && ctx.hasJob('JOB-POLISI')) return;
         if (roll <= 2) {
           ctx.addCash(player, config.bet);
-          ctx.toast('Kecanduan: menang Rp250 rb');
+          ctx.toast('Kecanduan: menang Rp100 rb');
         } else if (roll >= 5) {
           const loss = ctx.takeCash(player, config.bet);
           ctx.emit('onPlayerLoss', player, loss);
