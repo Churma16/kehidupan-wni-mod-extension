@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Kehidupan WNI Mod Profesi",
   "version": "1.0.0",
-  "description": "Adds extra professions (Artis, Pengemis, Bandar Judol, Penggali, Tukang Pijat, Pecandu Judol) to the Kehidupan WNI web game. Host-side only; friends need no install.",
+  "description": "Adds extra professions (Artis, Pengemis, Bandar Judol, Tukang Gali, Tukang Pijat, Pecandu Judol) to the Kehidupan WNI web game. Host-side only; friends need no install.",
   "icons": {
     "128": "icon128.png"
   },

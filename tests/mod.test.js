@@ -387,7 +387,7 @@ test('1. manifest.json validation, file existence, load order, and Open/Closed c
   assert.equal(idx('src/main.js'), cs.js.length - 1);
 
   // Open/Closed check: zero hardcoded profession IDs in src/core/, src/ui/, src/main.js
-  const forbidden = ['Artis', 'Pengemis', 'Bandar Judol', 'Penggali', 'Tukang Pijat', 'Pecandu Judol'];
+  const forbidden = ['Artis', 'Pengemis', 'Bandar Judol', 'Tukang Gali', 'Tukang Pijat', 'Pecandu Judol'];
   const checkDirs = ['src/core', 'src/ui'];
   const filesToInspect = [path.join(ROOT, 'src/main.js')];
   for (const dir of checkDirs) {
@@ -461,7 +461,7 @@ test('3. Toggle ON/OFF adds/removes 6 plain job objects and disables hooks when 
   const addedJobs = sandbox.JOBS.slice(baseCount);
   assert.deepEqual(
     addedJobs.map((j) => j.id),
-    ['Artis', 'Pengemis', 'Bandar Judol', 'Penggali', 'Tukang Pijat', 'Pecandu Judol']
+    ['Artis', 'Pengemis', 'Bandar Judol', 'Tukang Gali', 'Tukang Pijat', 'Pecandu Judol']
   );
   for (const job of addedJobs) {
     assert.deepEqual(
@@ -686,13 +686,13 @@ test('7. Bandar Judol: WNI.judolRun (Solo & Online, no double-count), 100k base 
   assert.equal(bandar.cash, 100000);
 });
 
-test('8. Penggali: HP loss (+150k/HP), death (+2M base, +50% Dukun/Perampok, -50% Dokter, 1x both), crit (+500k), ignores self', () => {
+test('8. Tukang Gali: HP loss (+150k/HP), death (+2M base, +50% Dukun/Perampok, -50% Dokter, 1x both), crit (+500k), ignores self', () => {
   const env = createSandbox();
   const { sandbox, Game } = env;
   const mod = sandbox.__wniMod;
   mod.setEnabled(true);
 
-  const penggaliJob = mod.jobs.find((j) => j.id === 'Penggali');
+  const penggaliJob = mod.jobs.find((j) => j.id === 'Tukang Gali');
   const dokterJob = sandbox.JOBS.find((j) => j.id === 'JOB-DOKTER');
   const dukunJob = sandbox.JOBS.find((j) => j.id === 'JOB-DUKUN');
   const perampokJob = sandbox.JOBS.find((j) => j.id === 'JOB-PERAMPOK');
