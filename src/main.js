@@ -5,6 +5,26 @@
 
   const { state, ctx, registry, hooks, watchers, ui } = mod;
 
+  // Let every client know the room is modded by posting a native chat line as the
+  // host. chatHostIn broadcasts and renders locally, so no client install needed.
+  function announceMod(enabled) {
+    const net = window.Net;
+    const wni = window.WNI;
+    if (!net || typeof net.isHost !== 'function' || !net.isHost()) return;
+    if (typeof net.inRoom !== 'function' || !net.inRoom()) return;
+    if (!ctx.gameState()) return;
+    if (!wni || typeof wni.chatHostIn !== 'function' || wni.LOCAL_PLAYER_ID == null) return;
+    try {
+      wni.chatHostIn(
+        wni.LOCAL_PLAYER_ID,
+        enabled ? 'MOD PROFESI aktif (profesi tambahan tersedia)' : 'MOD PROFESI dimatikan',
+        false
+      );
+    } catch (error) {
+      // The announcement must never break the toggle.
+    }
+  }
+
   function setEnabled(next) {
     state.enabled = !!next;
     if (state.enabled) {
@@ -14,6 +34,7 @@
       registry.removeJobsFromPool();
     }
     ui.render();
+    announceMod(state.enabled);
   }
 
   function paydayBonus(current, player) {
