@@ -140,6 +140,7 @@ function createSandbox(options = {}) {
 
   const toasts = [];
   const broadcasts = [];
+  const chats = [];
   let isHost = options.isHost !== undefined ? options.isHost : true;
   let inRoom = options.inRoom !== undefined ? options.inRoom : false;
 
@@ -222,6 +223,10 @@ function createSandbox(options = {}) {
 
   let nextJudolOutcome = { spent: 100000, received: 100000, broadcast: false };
   const WNI = {
+    LOCAL_PLAYER_ID: 0,
+    chatHostIn(playerIndex, text, team) {
+      chats.push({ i: playerIndex, x: text, tm: team });
+    },
     jobColor(job) {
       return job && job.id && job.id.startsWith('JOB-') ? '#1E4FA3' : '#6F7890';
     },
@@ -317,6 +322,7 @@ function createSandbox(options = {}) {
     },
     toasts,
     broadcasts,
+    chats,
     intervals,
     timeouts,
     observerCalls,
@@ -1078,4 +1084,34 @@ test('13. WNI.jobOffers returns 4 cards when enabled (respecting taken & filter)
   const filtered = WNI.jobOffers((j) => j.id !== 'JOB-PERAMPOK');
   assert.equal(filtered.length, 4);
   assert.equal(filtered.some((j) => j.id === 'JOB-PERAMPOK'), false);
+});
+
+test('14. Enabling/disabling announces in host chat once (online host only)', () => {
+  const env = createSandbox({ isHost: true, inRoom: true });
+  const { sandbox, Game, chats } = env;
+  const mod = sandbox.__wniMod;
+
+  Game.state = { turn: 1, cur: 0, players: [makePlayer({ i: 0 })], props: {} };
+
+  mod.setEnabled(true);
+  assert.equal(chats.length, 1, 'enabling should post exactly one chat line');
+  assert.equal(chats[0].i, sandbox.WNI.LOCAL_PLAYER_ID);
+  assert.match(chats[0].x, /aktif/i);
+  assert.equal(chats[0].tm, false, 'announcement must not be a team-only message');
+
+  mod.setEnabled(false);
+  assert.equal(chats.length, 2, 'disabling should post a second chat line');
+  assert.match(chats[1].x, /dimatikan/i);
+
+  // Clients never announce (only the host owns the authoritative chat relay).
+  const client = createSandbox({ isHost: false, inRoom: true });
+  client.Game.state = { turn: 1, cur: 0, players: [makePlayer({ i: 0 })], props: {} };
+  client.sandbox.__wniMod.setEnabled(true);
+  assert.equal(client.chats.length, 0, 'non-host client must not broadcast a chat line');
+
+  // Solo/hotseat (not in a room) must stay silent.
+  const solo = createSandbox({ isHost: true, inRoom: false });
+  solo.Game.state = { turn: 1, cur: 0, players: [makePlayer({ i: 0 })], props: {} };
+  solo.sandbox.__wniMod.setEnabled(true);
+  assert.equal(solo.chats.length, 0, 'offline/solo host must not announce to nobody');
 });
